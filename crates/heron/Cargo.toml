@@ -1,0 +1,17 @@
+[package]
+name = "heron"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "heron"
+path = "src/main.rs"
+
+[dependencies]
+chrono.workspace = true
+clap.workspace = true
+serve = { path = "../serve" }
+store = { path = "../store" }
+tokio.workspace = true
