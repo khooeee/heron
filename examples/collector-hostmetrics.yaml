@@ -1,0 +1,39 @@
+# OpenTelemetry Collector on each machine. Point it at a Heron server.
+# Local Heron (no token, no TLS):
+#   heron serve --data ./heron-data
+# Remote Heron:
+#   HERON_TOKEN=... heron serve --data ./heron-data --listen 0.0.0.0 \
+#     --tls-cert cert.pem --tls-key key.pem
+
+receivers:
+  hostmetrics:
+    collection_interval: 10s
+    scrapers:
+      cpu:
+        metrics:
+          system.cpu.utilization:
+            enabled: true
+      memory:
+
+processors:
+  batch:
+  resourcedetection:
+    detectors: [system]
+    system:
+      hostname_sources: [os]
+
+exporters:
+  otlphttp:
+    endpoint: http://127.0.0.1:4318
+    # endpoint: https://heron.example:4318
+    # headers:
+    #   authorization: "Bearer ${env:HERON_TOKEN}"
+    # tls:
+    #   ca_file: /path/to/cert.pem
+
+service:
+  pipelines:
+    metrics:
+      receivers: [hostmetrics]
+      processors: [resourcedetection, batch]
+      exporters: [otlphttp]
