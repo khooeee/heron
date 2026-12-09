@@ -1,6 +1,5 @@
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::time::Duration;
 
 use crate::Error;
 
@@ -11,7 +10,6 @@ pub struct ServeConfig {
     pub token: Option<String>,
     pub tls_cert: Option<PathBuf>,
     pub tls_key: Option<PathBuf>,
-    pub flush_every: Duration,
 }
 
 pub fn validate(config: &ServeConfig) -> Result<(), Error> {
@@ -37,9 +35,6 @@ pub fn validate(config: &ServeConfig) -> Result<(), Error> {
             "tls is required when listening beyond localhost".into(),
         ));
     }
-    if config.flush_every.is_zero() {
-        return Err(Error::Config("flush interval must be non-zero".into()));
-    }
     Ok(())
 }
 
@@ -56,7 +51,6 @@ mod tests {
             token: None,
             tls_cert: None,
             tls_key: None,
-            flush_every: Duration::from_secs(5),
         }
     }
 

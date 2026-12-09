@@ -38,20 +38,14 @@ pub async fn run_until(
     let token = config.token.as_deref().map(Arc::<str>::from);
     let app = http::router(store.clone(), token.clone());
     let (http_addr, http_task) = bind_http(&config, app, shutdown.clone()).await?;
-    let (grpc_addr, grpc_task) = bind_grpc(&config, store.clone(), token, shutdown.clone()).await?;
+    let (grpc_addr, grpc_task) = bind_grpc(&config, store, token, shutdown.clone()).await?;
     eprintln!("heron http={http_addr} grpc={grpc_addr}");
     if let Some(bound) = bound {
         let _ = bound.send((http_addr, grpc_addr));
     }
-    let flusher = spawn_flusher(store.clone(), config.flush_every, shutdown.clone());
     wait_stopped(&mut shutdown).await;
-    flusher.abort();
     let _ = http_task.await;
     let _ = grpc_task.await;
-    tokio::task::spawn_blocking(move || store.flush())
-        .await
-        .map_err(|err| Error::Listen(err.to_string()))?
-        .map_err(Error::Store)?;
     Ok(())
 }
 
@@ -128,25 +122,6 @@ async fn bind_grpc(
         }
     });
     Ok((addr, task))
-}
-
-fn spawn_flusher(
-    store: Store,
-    every: std::time::Duration,
-    mut shutdown: watch::Receiver<bool>,
-) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
-        let mut tick = tokio::time::interval(every);
-        loop {
-            tokio::select! {
-                _ = tick.tick() => {
-                    let store = store.clone();
-                    let _ = tokio::task::spawn_blocking(move || store.flush()).await;
-                }
-                _ = wait_stopped(&mut shutdown) => break,
-            }
-        }
-    })
 }
 
 async fn wait_stopped(shutdown: &mut watch::Receiver<bool>) {

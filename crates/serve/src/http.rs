@@ -48,20 +48,22 @@ async fn metrics(State(app): State<App>, headers: HeaderMap, body: axum::body::B
         Ok(bytes) => bytes,
         Err(status) => return text(status, "could not read body"),
     };
-    let store = app.store.clone();
-    match tokio::task::spawn_blocking(move || accept(&store, &bytes)).await {
-        Ok(Ok(())) => protobuf_ok(),
-        Ok(Err(Fail::Busy)) => {
-            let mut response = text(StatusCode::TOO_MANY_REQUESTS, "ingest buffer is full");
+    match accept(&app.store, bytes).await {
+        Ok(()) => protobuf_ok(),
+        Err(Fail::Unavailable(err)) => {
+            eprintln!("heron ingest: clickhouse unavailable: {err}");
+            let mut response = text(StatusCode::SERVICE_UNAVAILABLE, "storage is unavailable");
             response.headers_mut().insert(
                 header::RETRY_AFTER,
-                axum::http::HeaderValue::from_static("1"),
+                axum::http::HeaderValue::from_static("5"),
             );
             response
         }
-        Ok(Err(Fail::Bad(err))) => text(StatusCode::BAD_REQUEST, &err),
-        Ok(Err(Fail::Internal(err))) => text(StatusCode::INTERNAL_SERVER_ERROR, &err),
-        Err(err) => text(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
+        Err(Fail::Bad(err)) => text(StatusCode::BAD_REQUEST, &err),
+        Err(Fail::Internal(err)) => {
+            eprintln!("heron ingest: {err}");
+            text(StatusCode::INTERNAL_SERVER_ERROR, "could not store metrics")
+        }
     }
 }
 

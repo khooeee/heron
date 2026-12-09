@@ -9,7 +9,7 @@ use args::{listen_addr, token, Cli, Command};
 use clap::Parser;
 use duration::parse_duration;
 use serve::ServeConfig;
-use store::{HistoryQuery, Options, Store};
+use store::{HistoryQuery, Store};
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
@@ -25,29 +25,24 @@ async fn main() -> ExitCode {
 async fn run() -> Result<(), String> {
     match Cli::parse().command {
         Command::Serve(args) => {
-            let store = Store::open(
-                &args.data,
-                Options {
-                    retain: parse_duration(&args.retain)?,
-                    max_buffer_bytes: args.buffer_mb.saturating_mul(1024 * 1024).max(1024 * 1024),
-                },
-            )
-            .map_err(|err| err.to_string())?;
+            let clickhouse = args.clickhouse.into_config();
+            let target = format!("{} database {}", clickhouse.url, clickhouse.database);
+            let store = Store::new(clickhouse).map_err(|err| err.to_string())?;
+            store.migrate().await.map_err(|err| err.to_string())?;
             let config = ServeConfig {
                 http: listen_addr(&args.listen, args.http_port)?,
                 grpc: listen_addr(&args.listen, args.grpc_port)?,
                 token: token(args.token),
                 tls_cert: args.tls_cert,
                 tls_key: args.tls_key,
-                flush_every: parse_duration(&args.flush)?,
             };
-            eprintln!("heron data {}", args.data.display());
+            eprintln!("heron clickhouse {target}");
             serve::run(config, store)
                 .await
                 .map_err(|err| err.to_string())
         }
         Command::History(args) => {
-            let store = Store::open_read(&args.data).map_err(|err| err.to_string())?;
+            let store = Store::new(args.clickhouse.into_config()).map_err(|err| err.to_string())?;
             let since = parse_duration(&args.since)?;
             let rows = store
                 .history(HistoryQuery {
@@ -62,14 +57,12 @@ async fn run() -> Result<(), String> {
             Ok(())
         }
         Command::Query(args) => {
-            let store = Store::open_read(&args.data).map_err(|err| err.to_string())?;
-            let batches = store.sql(&args.sql).await.map_err(|err| err.to_string())?;
-            if batches.is_empty() {
+            let store = Store::new(args.clickhouse.into_config()).map_err(|err| err.to_string())?;
+            let output = store.sql(&args.sql).await.map_err(|err| err.to_string())?;
+            if output.is_empty() {
                 println!("(no rows)");
             }
-            for batch in batches {
-                println!("{batch:?}");
-            }
+            print!("{output}");
             Ok(())
         }
     }
