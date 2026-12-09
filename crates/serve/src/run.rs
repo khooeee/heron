@@ -103,7 +103,7 @@ async fn bind_grpc(
 ) -> Result<(SocketAddr, tokio::task::JoinHandle<()>), Error> {
     let listener = TcpListener::bind(config.grpc).await?;
     let addr = listener.local_addr()?;
-    let service = grpc::service(store, token);
+    let services = grpc::services(store, token);
     let mut builder = Server::builder();
     if let (Some(cert), Some(key)) = (&config.tls_cert, &config.tls_key) {
         let identity = Identity::from_pem(std::fs::read(cert)?, std::fs::read(key)?);
@@ -111,7 +111,10 @@ async fn bind_grpc(
             .tls_config(ServerTlsConfig::new().identity(identity))
             .map_err(|err| Error::Config(format!("could not configure grpc tls: {err}")))?;
     }
-    let router = builder.add_service(service);
+    let router = builder
+        .add_service(services.metrics)
+        .add_service(services.traces)
+        .add_service(services.logs);
     let task = tokio::spawn(async move {
         let server =
             router.serve_with_incoming_shutdown(TcpListenerStream::new(listener), async move {

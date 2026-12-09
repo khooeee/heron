@@ -1,7 +1,24 @@
-use chrono::{DateTime, TimeZone, Utc};
-use store::HistoryRow;
+use store::{HistoryQuery, HistoryRow, Store};
 
-pub fn format_rows(rows: &[HistoryRow]) -> String {
+use crate::args::HistoryArgs;
+use crate::duration::since_ns;
+use crate::format::{clip, timestamp};
+
+pub async fn run(args: HistoryArgs) -> Result<(), String> {
+    let store = Store::new(args.clickhouse.into_config()).map_err(|err| err.to_string())?;
+    let rows = store
+        .history(HistoryQuery {
+            since_ns: since_ns(&args.since)?,
+            host: args.host.filter(|host| !host.is_empty()),
+            limit: args.limit,
+        })
+        .await
+        .map_err(|err| err.to_string())?;
+    print!("{}", format_rows(&rows));
+    Ok(())
+}
+
+fn format_rows(rows: &[HistoryRow]) -> String {
     if rows.is_empty() {
         return "no samples\n".to_string();
     }
@@ -19,7 +36,7 @@ pub fn format_rows(rows: &[HistoryRow]) -> String {
             format_value(&row.metric, &row.unit, row.min),
             format_value(&row.metric, &row.unit, row.avg),
             format_value(&row.metric, &row.unit, row.last),
-            format_time(row.last_ts_ns),
+            timestamp(row.last_ts_ns),
         ));
     }
     lines.push(String::new());
@@ -49,24 +66,4 @@ fn human_bytes(value: f64) -> String {
         unit += 1;
     }
     format!("{value:.1}{}", units[unit])
-}
-
-fn format_time(ts_ns: i64) -> String {
-    let seconds = ts_ns.div_euclid(1_000_000_000);
-    let nanos = ts_ns.rem_euclid(1_000_000_000) as u32;
-    Utc.timestamp_opt(seconds, nanos)
-        .single()
-        .map(|time: DateTime<Utc>| time.format("%Y-%m-%dT%H:%M:%SZ").to_string())
-        .unwrap_or_else(|| ts_ns.to_string())
-}
-
-fn clip(text: &str, width: usize) -> String {
-    if text.len() <= width {
-        return text.to_string();
-    }
-    let mut end = width.saturating_sub(1);
-    while end > 0 && !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    format!("{}…", &text[..end])
 }

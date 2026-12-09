@@ -1,6 +1,7 @@
 use serde::Deserialize;
 
 use crate::client::Http;
+use crate::rows::{json_rows, JSON_ROWS};
 use crate::Error;
 
 #[derive(Debug, Clone)]
@@ -65,20 +66,16 @@ pub async fn history(http: &Http, query: &HistoryQuery) -> Result<Vec<HistoryRow
     let params = [
         ("param_since", since.as_str()),
         ("param_host", host),
-        ("output_format_json_quote_64bit_integers", "0"),
+        JSON_ROWS,
     ];
     let body = http.run(&params, sql).await?;
     parse(&body)
 }
 
 fn parse(body: &[u8]) -> Result<Vec<HistoryRow>, Error> {
-    let mut rows = Vec::new();
-    for line in body.split(|byte| *byte == b'\n') {
-        if line.is_empty() {
-            continue;
-        }
-        let raw: Raw = serde_json::from_slice(line)?;
-        rows.push(HistoryRow {
+    let rows = json_rows::<Raw>(body)?
+        .into_iter()
+        .map(|raw| HistoryRow {
             host: raw.host,
             metric: raw.metric,
             kind: raw.kind,
@@ -90,8 +87,8 @@ fn parse(body: &[u8]) -> Result<Vec<HistoryRow>, Error> {
             max: raw.max_value.unwrap_or_default(),
             last: raw.last_value.unwrap_or_default(),
             last_ts_ns: raw.last_ts,
-        });
-    }
+        })
+        .collect();
     Ok(rows)
 }
 
