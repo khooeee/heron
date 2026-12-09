@@ -36,18 +36,19 @@ impl MetricsService for Ingest {
         if !authorize(self.token.as_deref(), header) {
             return Err(Status::unauthenticated("unauthorized"));
         }
-        let request = request.into_inner();
-        let store = self.store.clone();
-        let result = tokio::task::spawn_blocking(move || accept_request(&store, &request))
-            .await
-            .map_err(|err| Status::internal(err.to_string()))?;
-        match result {
+        match accept_request(&self.store, request.into_inner()).await {
             Ok(()) => Ok(Response::new(ExportMetricsServiceResponse {
                 partial_success: None,
             })),
-            Err(Fail::Busy) => Err(Status::resource_exhausted("ingest buffer is full")),
+            Err(Fail::Unavailable(err)) => {
+                eprintln!("heron ingest: clickhouse unavailable: {err}");
+                Err(Status::unavailable("storage is unavailable"))
+            }
             Err(Fail::Bad(err)) => Err(Status::invalid_argument(err)),
-            Err(Fail::Internal(err)) => Err(Status::internal(err)),
+            Err(Fail::Internal(err)) => {
+                eprintln!("heron ingest: {err}");
+                Err(Status::internal("could not store metrics"))
+            }
         }
     }
 }

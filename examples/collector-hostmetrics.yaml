@@ -1,8 +1,8 @@
 # OpenTelemetry Collector on each machine. Point it at a Heron server.
 # Local Heron (no token, no TLS):
-#   heron serve --data ./heron-data
+#   heron serve
 # Remote Heron:
-#   HERON_TOKEN=... heron serve --data ./heron-data --listen 0.0.0.0 \
+#   HERON_TOKEN=... heron serve --listen 0.0.0.0 \
 #     --tls-cert cert.pem --tls-key key.pem
 
 receivers:

@@ -1,5 +1,5 @@
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::time::Duration;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use opentelemetry_proto::tonic::collector::metrics::v1::metrics_service_client::MetricsServiceClient;
 use opentelemetry_proto::tonic::collector::metrics::v1::ExportMetricsServiceRequest;
@@ -11,7 +11,7 @@ use opentelemetry_proto::tonic::metrics::v1::{
 };
 use opentelemetry_proto::tonic::resource::v1::Resource;
 use prost::Message;
-use store::{HistoryQuery, Options, Store};
+use store::{ClickHouse, HistoryQuery, Store};
 use tokio::sync::{oneshot, watch};
 
 use crate::{run_until, ServeConfig};
@@ -70,8 +70,51 @@ fn config(token: Option<&str>) -> ServeConfig {
         token: token.map(str::to_string),
         tls_cert: None,
         tls_key: None,
-        flush_every: Duration::from_secs(60),
     }
+}
+
+/// A fresh database on the server in `HERON_TEST_CLICKHOUSE_URL`, or `None` when unset.
+async fn test_store() -> Option<(Store, ClickHouse)> {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let Ok(url) = std::env::var("HERON_TEST_CLICKHOUSE_URL") else {
+        eprintln!("skipped: set HERON_TEST_CLICKHOUSE_URL to run ClickHouse tests");
+        return None;
+    };
+    let config = ClickHouse {
+        url,
+        user: std::env::var("HERON_TEST_CLICKHOUSE_USER").unwrap_or_else(|_| "default".into()),
+        password: std::env::var("HERON_TEST_CLICKHOUSE_PASSWORD").unwrap_or_default(),
+        database: format!(
+            "heron_serve_test_{}_{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ),
+    };
+    let store = Store::new(config.clone()).unwrap();
+    store.migrate().await.unwrap();
+    Some((store, config))
+}
+
+async fn drop_database(config: &ClickHouse) {
+    reqwest::Client::new()
+        .post(&config.url)
+        .header("X-ClickHouse-User", &config.user)
+        .header("X-ClickHouse-Key", &config.password)
+        .body(format!("DROP DATABASE IF EXISTS `{}`", config.database))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+}
+
+/// A store whose ClickHouse is never listening.
+fn offline_store() -> Store {
+    Store::new(ClickHouse {
+        url: "http://127.0.0.1:1".into(),
+        ..ClickHouse::default()
+    })
+    .unwrap()
 }
 
 struct Running {
@@ -81,15 +124,7 @@ struct Running {
     task: tokio::task::JoinHandle<()>,
 }
 
-async fn start(dir: &std::path::Path, token: Option<&str>) -> Running {
-    let store = Store::open(
-        dir,
-        Options {
-            max_buffer_bytes: 8 * 1024 * 1024,
-            ..Options::default()
-        },
-    )
-    .unwrap();
+async fn start(store: Store, token: Option<&str>) -> Running {
     let token = token.map(str::to_string);
     let (bound_tx, bound_rx) = oneshot::channel();
     let (stop_tx, stop_rx) = watch::channel(false);
@@ -112,36 +147,71 @@ async fn stop(running: Running) {
     running.task.await.unwrap();
 }
 
-#[tokio::test]
-async fn http_ingest_is_queryable_and_requires_the_token() {
-    let dir = tempfile::tempdir().unwrap();
-    let running = start(dir.path(), Some("secret")).await;
-    let http = running.http;
-    let client = reqwest::Client::new();
-    let url = format!("http://{http}/v1/metrics");
-    let missing = client
-        .post(&url)
+async fn post(http: SocketAddr, token: Option<&str>, body: Vec<u8>) -> reqwest::Response {
+    let mut request = reqwest::Client::new()
+        .post(format!("http://{http}/v1/metrics"))
         .header("content-type", "application/x-protobuf")
-        .body(payload("mac.local", "system.memory.usage", 1000.0))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(missing.status(), reqwest::StatusCode::UNAUTHORIZED);
+        .body(body);
+    if let Some(token) = token {
+        request = request.header("authorization", format!("Bearer {token}"));
+    }
+    request.send().await.unwrap()
+}
 
-    let ok = client
-        .post(&url)
-        .header("content-type", "application/x-protobuf")
-        .header("authorization", "Bearer secret")
-        .body(payload("mac.local", "system.memory.usage", 2048.0))
-        .send()
+async fn grpc_client(grpc: SocketAddr) -> MetricsServiceClient<tonic::transport::Channel> {
+    let channel = tonic::transport::Channel::from_shared(format!("http://{grpc}"))
+        .unwrap()
+        .connect()
         .await
         .unwrap();
-    assert_eq!(ok.status(), reqwest::StatusCode::OK);
-    drop(ok);
+    MetricsServiceClient::new(channel)
+}
+
+fn request(host: &str, value: f64) -> ExportMetricsServiceRequest {
+    ExportMetricsServiceRequest::decode(payload(host, "system.memory.usage", value).as_slice())
+        .unwrap()
+}
+
+#[tokio::test]
+async fn http_ingest_requires_the_token() {
+    let running = start(offline_store(), Some("secret")).await;
+    let missing = post(running.http, None, payload("mac.local", "m", 1.0)).await;
+    assert_eq!(missing.status(), reqwest::StatusCode::UNAUTHORIZED);
+    let wrong = post(running.http, Some("nope"), payload("mac.local", "m", 1.0)).await;
+    assert_eq!(wrong.status(), reqwest::StatusCode::UNAUTHORIZED);
+    stop(running).await;
+}
+
+#[tokio::test]
+async fn clickhouse_outage_asks_senders_to_retry() {
+    let running = start(offline_store(), None).await;
+    let response = post(running.http, None, payload("mac.local", "m", 1.0)).await;
+    assert_eq!(response.status(), reqwest::StatusCode::SERVICE_UNAVAILABLE);
+    assert!(response.headers().contains_key("retry-after"));
+
+    let mut client = grpc_client(running.grpc).await;
+    let status = client.export(request("mac.local", 1.0)).await.unwrap_err();
+    assert_eq!(status.code(), tonic::Code::Unavailable);
     drop(client);
     stop(running).await;
+}
 
-    let store = Store::open_read(dir.path()).unwrap();
+#[tokio::test]
+async fn http_ingest_is_queryable() {
+    // needs ClickHouse
+    let Some((store, clickhouse)) = test_store().await else {
+        return;
+    };
+    let running = start(store.clone(), Some("secret")).await;
+    let ok = post(
+        running.http,
+        Some("secret"),
+        payload("mac.local", "system.memory.usage", 2048.0),
+    )
+    .await;
+    assert_eq!(ok.status(), reqwest::StatusCode::OK);
+    stop(running).await;
+
     let rows = store
         .history(HistoryQuery {
             since_ns: 0,
@@ -152,28 +222,21 @@ async fn http_ingest_is_queryable_and_requires_the_token() {
         .unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].last, 2048.0);
+    drop_database(&clickhouse).await;
 }
 
 #[tokio::test]
 async fn grpc_ingest_records_the_host() {
-    let dir = tempfile::tempdir().unwrap();
-    let running = start(dir.path(), None).await;
-    let grpc = running.grpc;
-    let channel = tonic::transport::Channel::from_shared(format!("http://{grpc}"))
-        .unwrap()
-        .connect()
-        .await
-        .unwrap();
-    let mut client = MetricsServiceClient::new(channel);
-    let request = ExportMetricsServiceRequest::decode(
-        payload("linux.local", "system.memory.usage", 4096.0).as_slice(),
-    )
-    .unwrap();
-    client.export(request).await.unwrap();
+    // needs ClickHouse
+    let Some((store, clickhouse)) = test_store().await else {
+        return;
+    };
+    let running = start(store.clone(), None).await;
+    let mut client = grpc_client(running.grpc).await;
+    client.export(request("linux.local", 4096.0)).await.unwrap();
     drop(client);
     stop(running).await;
 
-    let store = Store::open_read(dir.path()).unwrap();
     let rows = store
         .history(HistoryQuery {
             since_ns: 0,
@@ -184,4 +247,5 @@ async fn grpc_ingest_records_the_host() {
         .unwrap();
     assert_eq!(rows[0].host, "linux.local");
     assert_eq!(rows[0].last, 4096.0);
+    drop_database(&clickhouse).await;
 }

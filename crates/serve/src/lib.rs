@@ -18,8 +18,6 @@ pub enum Error {
     #[error("{0}")]
     Config(String),
     #[error(transparent)]
-    Store(#[from] store::Error),
-    #[error(transparent)]
     Io(#[from] std::io::Error),
     #[error("{0}")]
     Listen(String),

@@ -7,14 +7,11 @@ publish.workspace = true
 
 [dependencies]
 arrow.workspace = true
-datafusion.workspace = true
-otlp = { path = "../otlp" }
-fs2.workspace = true
-parquet.workspace = true
+reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
-tempfile.workspace = true
+otlp = { path = "../otlp" }
 tokio = { workspace = true, features = ["macros", "rt"] }

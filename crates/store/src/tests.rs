@@ -1,9 +1,17 @@
+//! Tests marked `needs ClickHouse` run when `HERON_TEST_CLICKHOUSE_URL` is set. Each
+//! uses its own throwaway database and drops it at the end.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use arrow::array::{Float64Array, Int64Array, RecordBatch, StringArray};
+use arrow::datatypes::{DataType, TimeUnit};
+use arrow::ipc::reader::StreamReader;
 
-use crate::{HistoryQuery, Options, Store};
+use crate::client::Http;
+use crate::insert::arrow_stream;
+use crate::{ClickHouse, Error, HistoryQuery, Store};
 
 fn now_ns() -> i64 {
     SystemTime::now()
@@ -12,23 +20,27 @@ fn now_ns() -> i64 {
         .as_nanos() as i64
 }
 
-fn row(host: &str, metric: &str, ts: i64, value: f64) -> RecordBatch {
+fn rows(points: &[(&str, &str, i64, f64)]) -> RecordBatch {
     RecordBatch::try_new(
         otlp::schema(),
         vec![
-            Arc::new(Int64Array::from(vec![ts])),
-            Arc::new(StringArray::from(vec![host])),
-            Arc::new(StringArray::from(vec![metric])),
-            Arc::new(StringArray::from(vec!["gauge"])),
-            Arc::new(StringArray::from(vec!["By"])),
-            Arc::new(StringArray::from(vec!["state=used"])),
-            Arc::new(Float64Array::from(vec![value])),
+            Arc::new(Int64Array::from_iter_values(points.iter().map(|p| p.2))),
+            Arc::new(StringArray::from_iter_values(points.iter().map(|p| p.0))),
+            Arc::new(StringArray::from_iter_values(points.iter().map(|p| p.1))),
+            Arc::new(StringArray::from_iter_values(
+                points.iter().map(|_| "gauge"),
+            )),
+            Arc::new(StringArray::from_iter_values(points.iter().map(|_| "By"))),
+            Arc::new(StringArray::from_iter_values(
+                points.iter().map(|_| "state=used"),
+            )),
+            Arc::new(Float64Array::from_iter_values(points.iter().map(|p| p.3))),
         ],
     )
     .unwrap()
 }
 
-fn query_all() -> HistoryQuery {
+fn all() -> HistoryQuery {
     HistoryQuery {
         since_ns: 0,
         host: None,
@@ -36,136 +48,155 @@ fn query_all() -> HistoryQuery {
     }
 }
 
-#[tokio::test]
-async fn wal_survives_reopen_without_flush() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path(), Options::default()).unwrap();
-    store
-        .append(row("mac.local", "system.memory.usage", now_ns(), 10.0))
-        .unwrap();
-    drop(store);
+/// A fresh database on the test server, or `None` when no server is configured.
+fn test_clickhouse() -> Option<ClickHouse> {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let Ok(url) = std::env::var("HERON_TEST_CLICKHOUSE_URL") else {
+        eprintln!("skipped: set HERON_TEST_CLICKHOUSE_URL to run ClickHouse tests");
+        return None;
+    };
+    Some(ClickHouse {
+        url,
+        user: std::env::var("HERON_TEST_CLICKHOUSE_USER").unwrap_or_else(|_| "default".into()),
+        password: std::env::var("HERON_TEST_CLICKHOUSE_PASSWORD").unwrap_or_default(),
+        database: format!(
+            "heron_test_{}_{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ),
+    })
+}
 
-    let store = Store::open(dir.path(), Options::default()).unwrap();
-    let rows = store.history(query_all()).await.unwrap();
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].host, "mac.local");
-    assert_eq!(rows[0].last, 10.0);
+async fn drop_database(config: &ClickHouse) {
+    let http = Http::new(config.clone()).unwrap();
+    let sql = format!("DROP DATABASE IF EXISTS `{}`", config.database);
+    http.run_on_server(sql).await.unwrap();
+}
+
+#[test]
+fn database_must_be_a_plain_identifier() {
+    for bad in ["", "1heron", "heron; DROP", "he`ron"] {
+        let config = ClickHouse {
+            database: bad.into(),
+            ..ClickHouse::default()
+        };
+        assert!(Store::new(config).is_err(), "{bad:?} was accepted");
+    }
+    assert!(Store::new(ClickHouse::default()).is_ok());
+}
+
+#[test]
+fn ts_is_sent_as_utc_nanoseconds() {
+    let bytes = arrow_stream(&rows(&[("mac", "m", 1_700_000_000_123_456_789, 1.0)])).unwrap();
+    let mut reader = StreamReader::try_new(bytes.as_slice(), None).unwrap();
+    let batch = reader.next().unwrap().unwrap();
+    let ts = batch.schema().field_with_name("ts").unwrap().clone();
+    assert_eq!(
+        ts.data_type(),
+        &DataType::Timestamp(TimeUnit::Nanosecond, Some("UTC".into()))
+    );
+    let values = batch
+        .column(0)
+        .as_any()
+        .downcast_ref::<arrow::array::TimestampNanosecondArray>()
+        .unwrap();
+    assert_eq!(values.value(0), 1_700_000_000_123_456_789);
 }
 
 #[tokio::test]
-async fn flush_keeps_one_copy_and_latest_value() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path(), Options::default()).unwrap();
-    let start = now_ns();
-    store
-        .append(row("mac.local", "system.memory.usage", start, 1.0))
-        .unwrap();
-    store
-        .append(row(
-            "mac.local",
-            "system.memory.usage",
-            start + 1_000_000,
-            2.0,
-        ))
-        .unwrap();
-    store
-        .append(row(
-            "linux.local",
-            "system.cpu.utilization",
-            start + 1_000_000,
-            0.5,
-        ))
-        .unwrap();
-    store.flush().unwrap();
-    drop(store);
-
-    let wal = std::fs::read_dir(dir.path().join("wal")).unwrap();
-    let arrow_files = wal
-        .filter_map(Result::ok)
-        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "arrow"))
-        .count();
-    assert_eq!(arrow_files, 0);
-
-    let store = Store::open_read(dir.path()).unwrap();
-    let rows = store.history(query_all()).await.unwrap();
-    assert_eq!(rows.len(), 2);
-    let memory = rows.iter().find(|row| row.host == "mac.local").unwrap();
-    assert_eq!(memory.samples, 2);
-    assert_eq!(memory.min, 1.0);
-    assert_eq!(memory.max, 2.0);
-    assert_eq!(memory.last, 2.0);
-    assert_eq!(memory.last_ts_ns, start + 1_000_000);
-}
-
-#[tokio::test]
-async fn full_buffer_is_retryable_and_stores_nothing() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(
-        dir.path(),
-        Options {
-            max_buffer_bytes: 1,
-            ..Options::default()
-        },
-    )
+async fn unreachable_clickhouse_is_retryable() {
+    let store = Store::new(ClickHouse {
+        url: "http://127.0.0.1:1".into(),
+        ..ClickHouse::default()
+    })
     .unwrap();
     let err = store
-        .append(row("mac.local", "system.memory.usage", 10, 1.0))
+        .append(rows(&[("mac", "m", now_ns(), 1.0)]))
+        .await
         .unwrap_err();
-    assert!(matches!(err, crate::Error::Busy));
-    let rows = store.history(query_all()).await.unwrap();
-    assert!(rows.is_empty());
+    assert!(matches!(err, Error::Unavailable(_)), "{err}");
 }
 
 #[tokio::test]
-async fn second_writer_is_rejected() {
-    let dir = tempfile::tempdir().unwrap();
-    let _first = Store::open(dir.path(), Options::default()).unwrap();
-    let second = Store::open(dir.path(), Options::default());
-    assert!(matches!(second, Err(crate::Error::Locked)));
+async fn history_summarizes_each_series() {
+    // needs ClickHouse
+    let Some(config) = test_clickhouse() else {
+        return;
+    };
+    let store = Store::new(config.clone()).unwrap();
+    store.migrate().await.unwrap();
+    store.migrate().await.unwrap();
+    let start = now_ns();
+    store
+        .append(rows(&[
+            ("mac.local", "system.memory.usage", start, 1.0),
+            ("mac.local", "system.memory.usage", start + 1_000, 3.0),
+            ("linux.local", "system.memory.usage", start + 1_000, 5.0),
+        ]))
+        .await
+        .unwrap();
+    store
+        .append(rows(&[(
+            "mac.local",
+            "system.memory.usage",
+            start + 500,
+            2.0,
+        )]))
+        .await
+        .unwrap();
+
+    let all_rows = store.history(all()).await.unwrap();
+    assert_eq!(all_rows.len(), 2);
+    let mac = all_rows.iter().find(|row| row.host == "mac.local").unwrap();
+    assert_eq!(mac.samples, 3);
+    assert_eq!((mac.min, mac.avg, mac.max), (1.0, 2.0, 3.0));
+    assert_eq!(mac.last, 3.0);
+    assert_eq!(mac.last_ts_ns, start + 1_000);
+    assert_eq!(mac.attrs, "state=used");
+
+    let linux = store
+        .history(HistoryQuery {
+            host: Some("linux.local".into()),
+            ..all()
+        })
+        .await
+        .unwrap();
+    assert_eq!(linux.len(), 1);
+    assert_eq!(linux[0].last, 5.0);
+
+    let later = store
+        .history(HistoryQuery {
+            since_ns: start + 2_000,
+            ..all()
+        })
+        .await
+        .unwrap();
+    assert!(later.is_empty());
+    drop_database(&config).await;
 }
 
 #[tokio::test]
-async fn retention_drops_old_hours() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(
-        dir.path(),
-        Options {
-            retain: Duration::from_secs(24 * 60 * 60),
-            ..Options::default()
-        },
-    )
-    .unwrap();
-    let old = now_ns() - 10 * 24 * 60 * 60 * 1_000_000_000;
+async fn sql_reads_but_does_not_write() {
+    // needs ClickHouse
+    let Some(config) = test_clickhouse() else {
+        return;
+    };
+    let store = Store::new(config.clone()).unwrap();
+    store.migrate().await.unwrap();
     store
-        .append(row("mac.local", "system.memory.usage", old, 1.0))
+        .append(rows(&[("mac.local", "system.cpu.time", now_ns(), 7.0)]))
+        .await
         .unwrap();
-    store.flush().unwrap();
-    let rows = store.history(query_all()).await.unwrap();
-    assert!(rows.is_empty());
 
-    let fresh = now_ns();
-    store
-        .append(row("mac.local", "system.memory.usage", fresh, 4.0))
+    let text = store
+        .sql("SELECT host, value FROM metrics FORMAT TSV")
+        .await
         .unwrap();
-    store.flush().unwrap();
-    let rows = store.history(query_all()).await.unwrap();
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].last, 4.0);
-}
+    assert_eq!(text, "mac.local\t7\n");
+    let table = store.sql("SELECT count() FROM metrics").await.unwrap();
+    assert!(table.contains("count()"), "{table}");
 
-#[tokio::test]
-async fn writer_open_removes_orphan_parquet() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path(), Options::default()).unwrap();
-    store
-        .append(row("mac.local", "system.memory.usage", now_ns(), 1.0))
-        .unwrap();
-    store.flush().unwrap();
-    std::fs::write(dir.path().join("parts").join("hour-extra.parquet"), b"nope").unwrap();
-    drop(store);
-
-    let store = Store::open(dir.path(), Options::default()).unwrap();
-    assert!(!dir.path().join("parts").join("hour-extra.parquet").exists());
-    let rows = store.history(query_all()).await.unwrap();
-    assert_eq!(rows.len(), 1);
+    let write = store.sql("TRUNCATE TABLE metrics").await.unwrap_err();
+    assert!(matches!(write, Error::ClickHouse(_)), "{write}");
+    drop_database(&config).await;
 }
