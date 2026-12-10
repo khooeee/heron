@@ -16,7 +16,7 @@ use tokio::sync::{oneshot, watch};
 
 use crate::{run_until, ServeConfig};
 
-fn now_ns() -> u64 {
+pub(crate) fn now_ns() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -74,7 +74,7 @@ fn config(token: Option<&str>) -> ServeConfig {
 }
 
 /// A fresh database on the server in `HERON_TEST_CLICKHOUSE_URL`, or `None` when unset.
-async fn test_store() -> Option<(Store, ClickHouse)> {
+pub(crate) async fn test_store() -> Option<(Store, ClickHouse)> {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let Ok(url) = std::env::var("HERON_TEST_CLICKHOUSE_URL") else {
         eprintln!("skipped: set HERON_TEST_CLICKHOUSE_URL to run ClickHouse tests");
@@ -95,7 +95,7 @@ async fn test_store() -> Option<(Store, ClickHouse)> {
     Some((store, config))
 }
 
-async fn drop_database(config: &ClickHouse) {
+pub(crate) async fn drop_database(config: &ClickHouse) {
     reqwest::Client::new()
         .post(&config.url)
         .header("X-ClickHouse-User", &config.user)
@@ -109,7 +109,7 @@ async fn drop_database(config: &ClickHouse) {
 }
 
 /// A store whose ClickHouse is never listening.
-fn offline_store() -> Store {
+pub(crate) fn offline_store() -> Store {
     Store::new(ClickHouse {
         url: "http://127.0.0.1:1".into(),
         ..ClickHouse::default()
@@ -117,14 +117,14 @@ fn offline_store() -> Store {
     .unwrap()
 }
 
-struct Running {
-    http: SocketAddr,
-    grpc: SocketAddr,
+pub(crate) struct Running {
+    pub(crate) http: SocketAddr,
+    pub(crate) grpc: SocketAddr,
     stop: watch::Sender<bool>,
     task: tokio::task::JoinHandle<()>,
 }
 
-async fn start(store: Store, token: Option<&str>) -> Running {
+pub(crate) async fn start(store: Store, token: Option<&str>) -> Running {
     let token = token.map(str::to_string);
     let (bound_tx, bound_rx) = oneshot::channel();
     let (stop_tx, stop_rx) = watch::channel(false);
@@ -142,7 +142,7 @@ async fn start(store: Store, token: Option<&str>) -> Running {
     }
 }
 
-async fn stop(running: Running) {
+pub(crate) async fn stop(running: Running) {
     let _ = running.stop.send(true);
     running.task.await.unwrap();
 }

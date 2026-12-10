@@ -2,12 +2,13 @@ use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
-use store::ClickHouse;
+
+use crate::clickhouse_args::ClickHouseArgs;
 
 #[derive(Debug, Parser)]
 #[command(
     name = "heron",
-    about = "Store OpenTelemetry host metrics and show them by machine"
+    about = "Store OpenTelemetry metrics, traces, and logs in ClickHouse and show them"
 )]
 pub struct Cli {
     #[command(subcommand)]
@@ -16,11 +17,17 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
-    /// Receive metrics and store them.
+    /// Receive metrics, traces, and logs over OTLP and store them.
     Serve(ServeArgs),
     /// Show CPU and memory history by host.
     History(HistoryArgs),
-    /// Run one SQL statement against stored metrics.
+    /// List recent requests, newest first.
+    Traces(TracesArgs),
+    /// Show one request's spans as a tree, with the log lines written inside each.
+    Trace(TraceArgs),
+    /// Show recent log lines, oldest first.
+    Logs(LogsArgs),
+    /// Run one read-only ClickHouse statement.
     Query(QueryArgs),
 }
 
@@ -58,56 +65,62 @@ pub struct HistoryArgs {
 }
 
 #[derive(Debug, clap::Args)]
+pub struct TracesArgs {
+    #[command(flatten)]
+    pub clickhouse: ClickHouseArgs,
+    /// How far back to look. Examples: 15m, 1h, 7d.
+    #[arg(long, default_value = "1h")]
+    pub since: String,
+    /// Only requests with a span from this service.
+    #[arg(long)]
+    pub service: Option<String>,
+    /// Only requests with a failed span.
+    #[arg(long)]
+    pub errors: bool,
+    /// Only requests at least this long. Examples: 250ms, 2s.
+    #[arg(long)]
+    pub min_duration: Option<String>,
+    #[arg(long, default_value_t = 20)]
+    pub limit: usize,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct TraceArgs {
+    #[command(flatten)]
+    pub clickhouse: ClickHouseArgs,
+    /// The trace ID from `heron traces` or `heron logs`: 32 hex characters.
+    pub trace_id: String,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct LogsArgs {
+    #[command(flatten)]
+    pub clickhouse: ClickHouseArgs,
+    /// How far back to look. Examples: 15m, 1h, 7d.
+    #[arg(long, default_value = "1h")]
+    pub since: String,
+    #[arg(long)]
+    pub service: Option<String>,
+    /// Lowest severity to show: trace, debug, info, warn, error, or fatal.
+    #[arg(long)]
+    pub severity: Option<String>,
+    /// Only lines whose body contains this text, ignoring case.
+    #[arg(long)]
+    pub grep: Option<String>,
+    /// Only lines written inside this trace.
+    #[arg(long)]
+    pub trace: Option<String>,
+    #[arg(long, default_value_t = 100)]
+    pub limit: usize,
+}
+
+#[derive(Debug, clap::Args)]
 pub struct QueryArgs {
     #[command(flatten)]
     pub clickhouse: ClickHouseArgs,
-    /// One read-only ClickHouse statement. Tables live in the --clickhouse-database.
+    /// One read-only ClickHouse statement against the metrics, spans, and logs tables.
     #[arg(long)]
     pub sql: String,
-}
-
-/// Where metrics are stored. Each flag can also come from its environment variable.
-#[derive(Debug, clap::Args)]
-pub struct ClickHouseArgs {
-    /// ClickHouse HTTP endpoint.
-    #[arg(
-        long = "clickhouse-url",
-        env = "HERON_CLICKHOUSE_URL",
-        default_value = "http://localhost:8123"
-    )]
-    pub url: String,
-    #[arg(
-        long = "clickhouse-user",
-        env = "HERON_CLICKHOUSE_USER",
-        default_value = "default"
-    )]
-    pub user: String,
-    /// Prefer the environment variable; flags show up in the process list.
-    #[arg(
-        long = "clickhouse-password",
-        env = "HERON_CLICKHOUSE_PASSWORD",
-        default_value = "",
-        hide_env_values = true
-    )]
-    pub password: String,
-    /// Created on `heron serve` if it does not exist.
-    #[arg(
-        long = "clickhouse-database",
-        env = "HERON_CLICKHOUSE_DATABASE",
-        default_value = "heron"
-    )]
-    pub database: String,
-}
-
-impl ClickHouseArgs {
-    pub fn into_config(self) -> ClickHouse {
-        ClickHouse {
-            url: self.url,
-            user: self.user,
-            password: self.password,
-            database: self.database,
-        }
-    }
 }
 
 pub fn listen_addr(ip: &str, port: u16) -> Result<SocketAddr, String> {

@@ -11,9 +11,9 @@ use arrow::ipc::reader::StreamReader;
 
 use crate::client::Http;
 use crate::insert::arrow_stream;
-use crate::{ClickHouse, Error, HistoryQuery, Store};
+use crate::{ClickHouse, Error, HistoryQuery, Store, Table};
 
-fn now_ns() -> i64 {
+pub(crate) fn now_ns() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
@@ -22,7 +22,7 @@ fn now_ns() -> i64 {
 
 fn rows(points: &[(&str, &str, i64, f64)]) -> RecordBatch {
     RecordBatch::try_new(
-        otlp::schema(),
+        otlp::metrics_schema(),
         vec![
             Arc::new(Int64Array::from_iter_values(points.iter().map(|p| p.2))),
             Arc::new(StringArray::from_iter_values(points.iter().map(|p| p.0))),
@@ -49,7 +49,7 @@ fn all() -> HistoryQuery {
 }
 
 /// A fresh database on the test server, or `None` when no server is configured.
-fn test_clickhouse() -> Option<ClickHouse> {
+pub(crate) fn test_clickhouse() -> Option<ClickHouse> {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let Ok(url) = std::env::var("HERON_TEST_CLICKHOUSE_URL") else {
         eprintln!("skipped: set HERON_TEST_CLICKHOUSE_URL to run ClickHouse tests");
@@ -67,7 +67,7 @@ fn test_clickhouse() -> Option<ClickHouse> {
     })
 }
 
-async fn drop_database(config: &ClickHouse) {
+pub(crate) async fn drop_database(config: &ClickHouse) {
     let http = Http::new(config.clone()).unwrap();
     let sql = format!("DROP DATABASE IF EXISTS `{}`", config.database);
     http.run_on_server(sql).await.unwrap();
@@ -111,7 +111,7 @@ async fn unreachable_clickhouse_is_retryable() {
     })
     .unwrap();
     let err = store
-        .append(rows(&[("mac", "m", now_ns(), 1.0)]))
+        .append(Table::Metrics, rows(&[("mac", "m", now_ns(), 1.0)]))
         .await
         .unwrap_err();
     assert!(matches!(err, Error::Unavailable(_)), "{err}");
@@ -128,20 +128,21 @@ async fn history_summarizes_each_series() {
     store.migrate().await.unwrap();
     let start = now_ns();
     store
-        .append(rows(&[
-            ("mac.local", "system.memory.usage", start, 1.0),
-            ("mac.local", "system.memory.usage", start + 1_000, 3.0),
-            ("linux.local", "system.memory.usage", start + 1_000, 5.0),
-        ]))
+        .append(
+            Table::Metrics,
+            rows(&[
+                ("mac.local", "system.memory.usage", start, 1.0),
+                ("mac.local", "system.memory.usage", start + 1_000, 3.0),
+                ("linux.local", "system.memory.usage", start + 1_000, 5.0),
+            ]),
+        )
         .await
         .unwrap();
     store
-        .append(rows(&[(
-            "mac.local",
-            "system.memory.usage",
-            start + 500,
-            2.0,
-        )]))
+        .append(
+            Table::Metrics,
+            rows(&[("mac.local", "system.memory.usage", start + 500, 2.0)]),
+        )
         .await
         .unwrap();
 
@@ -184,7 +185,10 @@ async fn sql_reads_but_does_not_write() {
     let store = Store::new(config.clone()).unwrap();
     store.migrate().await.unwrap();
     store
-        .append(rows(&[("mac.local", "system.cpu.time", now_ns(), 7.0)]))
+        .append(
+            Table::Metrics,
+            rows(&[("mac.local", "system.cpu.time", now_ns(), 7.0)]),
+        )
         .await
         .unwrap();
 

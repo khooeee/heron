@@ -15,3 +15,4 @@ thiserror.workspace = true
 [dev-dependencies]
 otlp = { path = "../otlp" }
 tokio = { workspace = true, features = ["macros", "rt"] }
+opentelemetry-proto.workspace = true

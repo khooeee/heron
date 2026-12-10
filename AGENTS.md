@@ -1,16 +1,16 @@
 # Heron
 
-One Rust server binary. It receives OpenTelemetry host metrics, stores them in ClickHouse, and shows CPU and memory history by machine.
+One Rust server binary. It receives OpenTelemetry metrics, traces, and logs, stores them in ClickHouse, and shows host history, requests, and logs from the terminal.
 
 ## Code map
 
-- `crates/otlp`: OTLP metrics export to one Arrow batch. Gauges and sums are kept. Histograms and summaries are skipped.
-- `crates/store`: ClickHouse over HTTP. Table schema, Arrow inserts, history, and read-only SQL.
-- `crates/serve`: HTTP `:4318` and gRPC `:4317`, bearer token, and TLS when the bind address is not loopback.
-- `crates/heron`: `heron serve`, `heron history`, and `heron query`, plus the `--clickhouse-*` flags.
+- `crates/otlp`: each OTLP export to one Arrow batch. `metrics.rs` keeps gauges and sums and skips histograms and summaries. `spans.rs` and `logs.rs` keep hex IDs and attribute maps (`map.rs`). `severity.rs` fills in log severity names and numbers from each other.
+- `crates/store`: ClickHouse over HTTP. `schema.rs` has the three tables. `history.rs`, `traces.rs`, `trace.rs`, and `logs.rs` are the CLI queries. `table.rs` routes inserts.
+- `crates/serve`: HTTP `:4318` (`/v1/metrics`, `/v1/traces`, `/v1/logs`) and gRPC `:4317` (all three services), bearer token, and TLS when the bind address is not loopback. `ingest.rs` maps a signal to its decoder and table.
+- `crates/heron`: one file per command (`serve`, `history`, `traces`, `trace`, `logs`, `query`), plus the `--clickhouse-*` flags and shared formatting.
 - `examples/collector-hostmetrics.yaml`: Collector config that scrapes a machine and sends it here.
 
-`ts` leaves the decoder as Unix nanoseconds in an `Int64` and is sent to ClickHouse as an Arrow UTC timestamp, stored as `DateTime64(9, 'UTC')`. Writes are acknowledged after ClickHouse confirms the insert (`async_insert` with `wait_for_async_insert`). Retention is the table's TTL.
+`ts` (a span's start) leaves the decoder as Unix nanoseconds in an `Int64` and is sent to ClickHouse as an Arrow UTC timestamp, stored as `DateTime64(9, 'UTC')`. Writes are acknowledged after ClickHouse confirms the insert (`async_insert` with `wait_for_async_insert`). Retention is the table's TTL.
 
 ## Checks
 
@@ -19,3 +19,5 @@ cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings
 ```
 
 Tests that need ClickHouse skip when `HERON_TEST_CLICKHOUSE_URL` is unset. Each creates its own `heron_*test_*` database and drops it. CI runs them against a ClickHouse service container.
+
+macOS: to run a test ClickHouse without a terminal, set `CLICKHOUSE_WATCHDOG_ENABLE=0`. The watchdog forks, and the forked child crashes during Objective-C initialization.

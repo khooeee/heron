@@ -7,8 +7,6 @@ use arrow::ipc::writer::StreamWriter;
 
 use crate::Error;
 
-pub const INSERT: &str = "INSERT INTO metrics FORMAT ArrowStream";
-
 /// Encodes one batch as an Arrow IPC stream for ClickHouse's `ArrowStream` input.
 ///
 /// The decoder emits `ts` as Unix nanoseconds in an `Int64`. ClickHouse would cast

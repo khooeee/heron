@@ -10,7 +10,7 @@ publish = false
 
 [workspace.dependencies]
 arrow = { version = "60.1", features = ["ipc"] }
-opentelemetry-proto = { version = "0.33.1", default-features = false, features = ["gen-tonic", "metrics"] }
+opentelemetry-proto = { version = "0.33.1", default-features = false, features = ["gen-tonic", "metrics", "trace", "logs"] }
 prost = "0.14"
 tonic = { version = "0.14", default-features = false, features = ["transport", "router", "codegen", "gzip", "tls-ring"] }
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "signal", "sync", "time"] }

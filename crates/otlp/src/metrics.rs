@@ -1,26 +1,14 @@
+use crate::attrs::{format_attrs, host_from};
+use crate::{DecodeError, Decoded};
 use arrow::array::{Float64Builder, Int64Builder, RecordBatch, StringBuilder};
 use arrow::datatypes::{DataType, Field, Schema, SchemaRef};
 use opentelemetry_proto::tonic::collector::metrics::v1::ExportMetricsServiceRequest;
 use opentelemetry_proto::tonic::metrics::v1::metric::Data;
 use opentelemetry_proto::tonic::metrics::v1::number_data_point::Value as PointValue;
 use opentelemetry_proto::tonic::metrics::v1::{AggregationTemporality, NumberDataPoint};
-use thiserror::Error;
 
-use crate::attrs::{format_attrs, host_from};
-
-#[derive(Debug, Error)]
-pub enum DecodeError {
-    #[error("could not build a metric batch: {0}")]
-    Arrow(#[from] arrow::error::ArrowError),
-}
-
-#[derive(Debug)]
-pub struct Decoded {
-    pub batch: RecordBatch,
-    pub skipped: usize,
-}
-
-pub fn schema() -> SchemaRef {
+/// One row per gauge or sum data point. `attrs` is the point's attributes as `k=v,k=v`.
+pub fn metrics_schema() -> SchemaRef {
     std::sync::Arc::new(Schema::new(vec![
         Field::new("ts", DataType::Int64, false),
         Field::new("host", DataType::Utf8, false),
@@ -91,7 +79,7 @@ impl Columns {
     }
 
     fn finish(mut self) -> Result<RecordBatch, DecodeError> {
-        let schema = schema();
+        let schema = metrics_schema();
         Ok(RecordBatch::try_new(
             schema,
             vec![

@@ -1,7 +1,7 @@
 use std::io::Read;
 use std::sync::Arc;
 
-use axum::body::Body;
+use axum::body::{Body, Bytes};
 use axum::extract::{DefaultBodyLimit, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::Response;
@@ -13,7 +13,7 @@ use prost::Message;
 use store::Store;
 
 use crate::auth::authorize;
-use crate::ingest::{accept, Fail};
+use crate::ingest::{accept, Fail, Signal};
 
 const MAX_BODY: usize = 8 * 1024 * 1024;
 
@@ -26,11 +26,25 @@ pub struct App {
 pub fn router(store: Store, token: Option<Arc<str>>) -> Router {
     Router::new()
         .route("/v1/metrics", post(metrics))
+        .route("/v1/traces", post(traces))
+        .route("/v1/logs", post(logs))
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .with_state(App { store, token })
 }
 
-async fn metrics(State(app): State<App>, headers: HeaderMap, body: axum::body::Bytes) -> Response {
+async fn metrics(State(app): State<App>, headers: HeaderMap, body: Bytes) -> Response {
+    ingest(app, Signal::Metrics, headers, body).await
+}
+
+async fn traces(State(app): State<App>, headers: HeaderMap, body: Bytes) -> Response {
+    ingest(app, Signal::Traces, headers, body).await
+}
+
+async fn logs(State(app): State<App>, headers: HeaderMap, body: Bytes) -> Response {
+    ingest(app, Signal::Logs, headers, body).await
+}
+
+async fn ingest(app: App, signal: Signal, headers: HeaderMap, body: Bytes) -> Response {
     let header = headers
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok());
@@ -48,7 +62,7 @@ async fn metrics(State(app): State<App>, headers: HeaderMap, body: axum::body::B
         Ok(bytes) => bytes,
         Err(status) => return text(status, "could not read body"),
     };
-    match accept(&app.store, bytes).await {
+    match accept(&app.store, signal, bytes).await {
         Ok(()) => protobuf_ok(),
         Err(Fail::Unavailable(err)) => {
             eprintln!("heron ingest: clickhouse unavailable: {err}");
@@ -93,6 +107,7 @@ fn decode_body(headers: &HeaderMap, body: &[u8]) -> Result<Vec<u8>, StatusCode> 
     Ok(decoded)
 }
 
+/// Every OTLP export response with no partial success encodes to the same empty message.
 fn protobuf_ok() -> Response {
     let body = ExportMetricsServiceResponse {
         partial_success: None,

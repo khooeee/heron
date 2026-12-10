@@ -1,8 +1,8 @@
 # heron
 
-A Rust server for macOS and Linux. It receives CPU and memory metrics over OpenTelemetry, stores them in ClickHouse, and shows each machine's history from the terminal.
+A Rust server for macOS and Linux. It receives OpenTelemetry metrics, traces, and logs, stores them in ClickHouse, and shows them from the terminal: each machine's CPU and memory history, recent requests, one request's spans with the log lines written inside them, and searchable logs.
 
-Apps and the OpenTelemetry Collector send OTLP. Heron does not install an agent of its own. v0 stores gauges and sums. Traces, logs, and a web UI come later.
+Apps and the OpenTelemetry Collector send OTLP. Heron does not install an agent of its own. Metrics keep gauges and sums; spans keep timing, status, and attributes but not events or links. A web UI comes later.
 
 ## Run it
 
@@ -37,7 +37,25 @@ heron history --since 1h
 heron query --sql "SELECT host, metric, value FROM metrics ORDER BY ts DESC LIMIT 20"
 ```
 
-`heron query` runs one read-only ClickHouse statement. `clickhouse client --database heron` works too.
+Apps send traces and logs to the same ports, at `/v1/traces` and `/v1/logs` over HTTP or the matching gRPC services. Point an OpenTelemetry SDK at it with `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318`. Then:
+
+```sh
+heron traces --since 1h                  # recent requests, newest first
+heron traces --errors --min-duration 250ms --service checkout
+heron trace <trace-id>                   # spans as a tree, log lines under their span
+heron logs --severity warn --grep "card declined"
+heron logs --trace <trace-id>
+```
+
+To try it without an app, OpenTelemetry's `telemetrygen` sends sample data:
+
+```sh
+go install github.com/open-telemetry/opentelemetry-collector-contrib/cmd/telemetrygen@latest
+telemetrygen traces --otlp-insecure --otlp-endpoint 127.0.0.1:4317 --traces 5 --child-spans 3
+telemetrygen logs --otlp-insecure --otlp-endpoint 127.0.0.1:4317 --logs 5 --body "hello"
+```
+
+`heron query` runs one read-only ClickHouse statement against `metrics`, `spans`, or `logs`. Attributes are maps, for example `attrs['http.route']`. `clickhouse client --database heron` works too.
 
 `system.memory.usage` is bytes. `system.cpu.utilization` is a fraction. `system.cpu.time` is a cumulative sum, shown as the collector sent it.
 
@@ -45,7 +63,7 @@ heron query --sql "SELECT host, metric, value FROM metrics ORDER BY ts DESC LIMI
 
 Each OTLP export is converted to one Arrow batch and inserted with `async_insert`, so ClickHouse groups small exports from many machines into larger parts. Heron answers the sender only after ClickHouse has written the rows. If ClickHouse is down or overloaded, ingest returns HTTP 503 or gRPC `UNAVAILABLE` and the Collector retries.
 
-`metrics` is a MergeTree table sorted by host, metric, attributes, and time, and partitioned by day. Rows older than 7 days are dropped a day at a time. Change that with:
+Each signal has a MergeTree table partitioned by day. `metrics` is sorted by host, metric, attributes, and time. `spans` is sorted by service, operation, and time. `logs` is sorted by service and time. `spans` and `logs` have a bloom filter on `trace_id`, so opening one trace skips most of the data. Rows older than 7 days are dropped a day at a time. Change that per table with:
 
 ```sql
 ALTER TABLE heron.metrics MODIFY TTL toDateTime(ts) + INTERVAL 30 DAY
