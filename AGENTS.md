@@ -5,7 +5,7 @@ One Rust server binary. It receives OpenTelemetry metrics, traces, and logs, sto
 ## Code map
 
 - `crates/otlp`: each OTLP export to one Arrow batch. `metrics.rs` keeps gauges and sums and skips histograms and summaries. `spans.rs` and `logs.rs` keep hex IDs and attribute maps (`map.rs`). `severity.rs` fills in log severity names and numbers from each other.
-- `crates/store`: ClickHouse over HTTP. `schema.rs` has the three tables. `history.rs`, `traces.rs`, `trace.rs`, and `logs.rs` are the CLI queries. `comparison.rs` aggregates completed agent turns and tool calls across two windows. `table.rs` routes inserts.
+- `crates/store`: ClickHouse over HTTP. `schema.rs` has the three tables. `history.rs`, `traces.rs`, `trace.rs`, and `logs.rs` are the CLI queries. `comparison.rs` aggregates completed agent turns and tool calls across two windows. `comparison/hosts.rs` matches those turns to host metrics and reports sample coverage. `table.rs` routes inserts.
 - `crates/serve`: HTTP `:4318` (`/v1/metrics`, `/v1/traces`, `/v1/logs`) and gRPC `:4317` (all three services), bearer token, and TLS when the bind address is not loopback. `ingest.rs` maps a signal to its decoder and table.
 - `crates/heron`: one file per command (`serve`, `history`, `traces`, `trace`, `logs`, `query`), plus the `--clickhouse-*` flags and shared formatting.
 - `crates/heron/src/mcp.rs`: stdio MCP server for comparing and listing completed agent turns and inspecting a trace.
