@@ -18,6 +18,17 @@ ORDER BY (host, metric, attrs, ts)
 TTL toDateTime(ts) + INTERVAL 7 DAY
 SETTINGS ttl_only_drop_parts = 1";
 
+// Alert snapshots have their own history, including after the source spans expire.
+const ALERT_EVENTS: &str = "CREATE TABLE IF NOT EXISTS alert_events
+(
+    service LowCardinality(String),
+    event_ns Int64 CODEC(Delta, ZSTD),
+    is_open UInt8,
+    comparison String CODEC(ZSTD)
+)
+ENGINE = MergeTree
+ORDER BY (service, event_ns)";
+
 /// One row per span, sorted by service and operation. The bloom filter lets a lookup by
 /// trace ID skip most of the table.
 const SPANS: &str = "CREATE TABLE IF NOT EXISTS spans
@@ -68,7 +79,7 @@ SETTINGS ttl_only_drop_parts = 1";
 pub async fn migrate(http: &Http) -> Result<(), Error> {
     let database = format!("CREATE DATABASE IF NOT EXISTS `{}`", http.database());
     http.run_on_server(database).await?;
-    for table in [METRICS, SPANS, LOGS] {
+    for table in [METRICS, SPANS, LOGS, ALERT_EVENTS] {
         http.run(&[], table).await?;
     }
     Ok(())

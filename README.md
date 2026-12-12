@@ -2,7 +2,7 @@
 
 A Rust server for macOS and Linux. It receives OpenTelemetry metrics, traces, and logs, stores them in ClickHouse, and shows them from the terminal: each machine's CPU and memory history, recent requests, one request's spans with the log lines written inside them, and searchable logs.
 
-Apps and the OpenTelemetry Collector send OTLP. Heron does not install an agent of its own. Metrics keep gauges and sums; spans keep timing, status, and attributes but not events or links. A web UI comes later.
+Apps and the OpenTelemetry Collector send OTLP. Heron does not install an agent of its own. Metrics keep gauges and sums; spans keep timing, status, and attributes but not events or links.
 
 ## Run it
 
@@ -13,7 +13,7 @@ brew install --cask clickhouse
 mkdir -p ~/clickhouse && cd ~/clickhouse && clickhouse server
 ```
 
-Then start Heron. It creates the `heron` database and `metrics` table if they are missing.
+Then start Heron. It creates the `heron` database and its tables if they are missing.
 
 ```sh
 cargo run --release -p heron -- serve
@@ -77,6 +77,16 @@ Start a new Codex session and ask, “Which tool call took the longest in my las
 `compare_windows` also looks up CPU and memory for the hosts that ran the turns. Use the same `host.name` for agent spans and the Collector on each machine. For each host and window, Heron reports turn count, p95 turn duration, and the average and peak CPU busy fraction and memory used in bytes. Sample counts and the largest gap, including the window edges, show how much of the window the metrics cover. A window with zero samples reports `null` for its average and peak. Heron reports up to ten hosts by turn count and counts turns with no host separately.
 
 Try asking, “Did slower Birdsong turns coincide with higher CPU or memory usage? Show the sample coverage and cite a slow trace.”
+
+## Latency alerts
+
+Enable the alert evaluator on the receiver with `heron serve --alert-service birdsong`. Heron compares adjacent 30-minute windows once a minute. Use `--alert-window` to change the length of each window.
+
+An alert opens after two consecutive comparisons where each window has at least five completed turns and the recent p95 is at least 50% and one second higher than the baseline. The next comparison with enough turns below that threshold records recovery. A window with too few turns leaves an open alert active. Heron stores the opening comparison, including its trace IDs and host metrics, in ClickHouse.
+
+Run `heron alerts` to list episodes and their status. In another terminal, run `heron web` and open [the local alert dashboard](http://127.0.0.1:8080). Click an alert to see its saved comparison, then follow a trace link to inspect spans and related logs. The dashboard serves read-only pages on loopback and uses the same ClickHouse settings as the CLI.
+
+Alert snapshots have their own history. Trace links work while the source telemetry is still retained.
 
 ## Storage
 

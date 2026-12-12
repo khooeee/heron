@@ -7,25 +7,25 @@ use crate::Error;
 
 const MAX_HOSTS: usize = 10;
 
-#[derive(Default, Serialize)]
+#[derive(Default, Deserialize, Serialize)]
 pub(super) struct HostContext {
-    hosts: Vec<HostComparison>,
-    hosts_truncated: bool,
+    pub(super) hosts: Vec<HostComparison>,
+    pub(super) hosts_truncated: bool,
 }
 
-#[derive(Serialize)]
-struct HostComparison {
-    host: String,
-    baseline: HostWindow,
-    recent: HostWindow,
+#[derive(Deserialize, Serialize)]
+pub struct HostComparison {
+    pub host: String,
+    pub baseline: HostWindow,
+    pub recent: HostWindow,
 }
 
-#[derive(Serialize)]
-struct HostWindow {
-    turns: u64,
-    p95_duration_ns: Option<i64>,
-    cpu_busy: Samples,
-    memory_used_bytes: Samples,
+#[derive(Deserialize, Serialize)]
+pub struct HostWindow {
+    pub turns: u64,
+    pub p95_duration_ns: Option<i64>,
+    pub cpu_busy: Samples,
+    pub memory_used_bytes: Samples,
 }
 
 impl HostWindow {
@@ -40,13 +40,13 @@ impl HostWindow {
 }
 
 #[derive(Deserialize, Serialize)]
-struct Samples {
-    samples: u64,
-    average: Option<f64>,
-    peak: Option<f64>,
+pub struct Samples {
+    pub samples: u64,
+    pub average: Option<f64>,
+    pub peak: Option<f64>,
     first_sample_ns: Option<i64>,
     last_sample_ns: Option<i64>,
-    max_gap_ns: i64,
+    pub max_gap_ns: i64,
 }
 
 impl Samples {

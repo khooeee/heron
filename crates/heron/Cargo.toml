@@ -10,6 +10,7 @@ name = "heron"
 path = "src/main.rs"
 
 [dependencies]
+axum.workspace = true
 chrono.workspace = true
 clap.workspace = true
 rmcp = { version = "3.13", default-features = false, features = ["macros", "server", "transport-io"] }

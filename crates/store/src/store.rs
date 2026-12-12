@@ -1,14 +1,14 @@
 use arrow::array::RecordBatch;
 
 use crate::client::Http;
-use crate::comparison::compare;
+use crate::comparison::{compare, latency};
 use crate::insert::arrow_stream;
 use crate::logs::{logs, LogRow, LogsQuery};
 use crate::trace::{trace, Trace, MAX_LOGS, MAX_SPANS};
 use crate::traces::{traces, TraceSummary, TracesQuery};
 use crate::{
-    history, schema, ClickHouse, ComparisonQuery, Error, HistoryQuery, HistoryRow, Table,
-    WindowComparison,
+    alerts, history, schema, Alert, AlertEvent, ClickHouse, ComparisonQuery, Error, HistoryQuery,
+    HistoryRow, LatencyComparison, Table, WindowComparison,
 };
 
 /// Heron's tables in ClickHouse. Cheap to clone; clones share one connection pool.
@@ -58,6 +58,36 @@ impl Store {
     /// Compare completed turns and tool calls across two adjacent windows.
     pub async fn compare_windows(&self, query: ComparisonQuery) -> Result<WindowComparison, Error> {
         compare(&self.http, query).await
+    }
+
+    /// Only read root-span counts and latency for periodic alert evaluation.
+    pub async fn compare_turn_latency(
+        &self,
+        query: &ComparisonQuery,
+    ) -> Result<LatencyComparison, Error> {
+        latency(&self.http, query).await
+    }
+
+    pub async fn alerts(&self, limit: usize) -> Result<Vec<Alert>, Error> {
+        alerts::list(&self.http, limit).await
+    }
+
+    pub async fn alert(&self, id: &str) -> Result<Option<(Alert, WindowComparison)>, Error> {
+        alerts::detail(&self.http, id).await
+    }
+
+    pub async fn latest_alert_event(&self, service: &str) -> Result<Option<AlertEvent>, Error> {
+        alerts::latest(&self.http, service).await
+    }
+
+    /// A saved comparison opens an episode. An empty event marks recovery.
+    pub async fn record_alert(
+        &self,
+        service: &str,
+        event_ns: i64,
+        comparison: Option<&WindowComparison>,
+    ) -> Result<(), Error> {
+        alerts::record(&self.http, service, event_ns, comparison).await
     }
 
     /// One request's spans and the log lines written inside it. `trace_id` is hex.

@@ -1,3 +1,5 @@
+mod alert_rule;
+mod alerts;
 mod args;
 mod clickhouse_args;
 mod duration;
@@ -9,6 +11,7 @@ mod query;
 mod serve;
 mod trace;
 mod traces;
+mod web;
 
 use std::process::ExitCode;
 
@@ -25,6 +28,8 @@ async fn main() -> ExitCode {
         Command::Logs(args) => logs::run(args).await,
         Command::Query(args) => query::run(args).await,
         Command::Mcp(args) => mcp::run(args).await,
+        Command::Alerts(args) => alerts::run(args).await,
+        Command::Web(args) => web::run(args).await,
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
