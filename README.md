@@ -74,7 +74,9 @@ Start a new Codex session and ask, “Which tool call took the longest in my las
 - `get_trace` takes a trace ID and returns spans linked by parent ID and logs linked by span ID. It returns up to 100 spans and 30 logs and flags truncated results.
 - `compare_windows` compares turns completed in two adjacent windows of equal length for one service. It defaults to the last 30 minutes versus the preceding 30 minutes. Pass `window` to change the length or `end_ago` to compare earlier windows. Results include turn counts, the fraction of turns with a failed span, estimated p95 latency, and trace IDs for the slowest examples. Tool slowdowns include counts from both windows so you can see how much data supports each comparison.
 
-Try asking, “Were Birdsong turns slower in the last 30 minutes than the previous 30 minutes? Show the sample sizes and cite a slow trace.”
+`compare_windows` also looks up CPU and memory for the hosts that ran the turns. Use the same `host.name` for agent spans and the Collector on each machine. For each host and window, Heron reports turn count, p95 turn duration, and the average and peak CPU busy fraction and memory used in bytes. Sample counts and the largest gap, including the window edges, show how much of the window the metrics cover. A window with zero samples reports `null` for its average and peak. Heron reports up to ten hosts by turn count and counts turns with no host separately.
+
+Try asking, “Did slower Birdsong turns coincide with higher CPU or memory usage? Show the sample coverage and cite a slow trace.”
 
 ## Storage
 

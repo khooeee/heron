@@ -34,7 +34,7 @@ struct Heron {
 #[tool_router(server_handler)]
 impl Heron {
     #[tool(
-        description = "Compare two adjacent, equal-length windows of completed agent turns for one service, such as birdsong. Returns turn counts, error rates as fractions, approximate p95 durations in nanoseconds, slowest trace IDs, and tools with increased p95 and samples in both windows.",
+        description = "Compare two adjacent, equal-length windows of completed agent turns for one service, such as birdsong. Returns turn counts, error rates as fractions, approximate p95 durations in nanoseconds, slowest trace IDs, and tools with increased p95. For matching hosts, also returns CPU busy fractions, memory used bytes, and sample coverage in each window.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn compare_windows(

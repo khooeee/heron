@@ -5,6 +5,8 @@ use crate::rows::{json_rows, JSON_ROWS};
 use crate::traces::AGENT_ROOT;
 use crate::Error;
 
+mod hosts;
+
 pub struct ComparisonQuery {
     pub service: String,
     /// Earliest span start to scan, including turns that begin before the baseline window.
@@ -20,6 +22,8 @@ pub struct WindowComparison {
     baseline: Window,
     recent: Window,
     tool_slowdowns: Vec<ToolSlowdown>,
+    #[serde(flatten)]
+    host_context: hosts::HostContext,
 }
 
 #[derive(Serialize)]
@@ -35,6 +39,7 @@ struct WindowStats {
     #[serde(skip_serializing)]
     is_recent: u8,
     turns: u64,
+    unattributed_turns: u64,
     failed_turns: u64,
     error_rate: Option<f64>,
     p95_duration_ns: Option<i64>,
@@ -55,6 +60,7 @@ struct ToolSlowdown {
 const WINDOW_STATS: &str = "
     SELECT completed_ns >= {split_ns:Int64} AS is_recent,
            count() AS turns,
+           countIf(turn_host IN ('', 'unknown')) AS unattributed_turns,
            countIf(trace_id IN (
                SELECT trace_id FROM spans
                WHERE status = 'error' AND ts >= scan_start AND ts < recent_end
@@ -116,7 +122,8 @@ pub async fn compare(http: &Http, query: ComparisonQuery) -> Result<WindowCompar
               completed_turns AS (
                   SELECT trace_id,
                          argMin(toUnixTimestamp64Nano(ts) + duration_ns, (ts, span_id)) AS completed_ns,
-                         argMin(duration_ns, (ts, span_id)) AS turn_duration_ns
+                         argMin(duration_ns, (ts, span_id)) AS turn_duration_ns,
+                         argMin(host, (ts, span_id)) AS turn_host
                   FROM spans
                   WHERE service = {{service:String}} AND ts >= scan_start AND ts < recent_end
                     AND {AGENT_ROOT}
@@ -149,10 +156,18 @@ pub async fn compare(http: &Http, query: ComparisonQuery) -> Result<WindowCompar
     } else {
         Vec::new()
     };
+    let host_context = if baseline.stats.turns > baseline.stats.unattributed_turns
+        || recent.stats.turns > recent.stats.unattributed_turns
+    {
+        hosts::compare(http, &cte, &params, &query).await?
+    } else {
+        hosts::HostContext::default()
+    };
     Ok(WindowComparison {
         service: query.service,
         baseline,
         recent,
         tool_slowdowns,
+        host_context,
     })
 }
