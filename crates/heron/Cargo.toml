@@ -12,6 +12,9 @@ path = "src/main.rs"
 [dependencies]
 chrono.workspace = true
 clap.workspace = true
+rmcp = { version = "3.13", default-features = false, features = ["macros", "server", "transport-io"] }
+serde.workspace = true
+serde_json.workspace = true
 serve = { path = "../serve" }
 store = { path = "../store" }
 tokio.workspace = true

@@ -1,4 +1,4 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::client::Http;
 use crate::rows::{json_rows, JSON_ROWS};
@@ -16,7 +16,7 @@ pub struct LogsQuery {
     pub limit: usize,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct LogRow {
     pub ts_ns: i64,
     pub service: String,

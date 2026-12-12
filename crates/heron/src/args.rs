@@ -29,6 +29,8 @@ pub enum Command {
     Logs(LogsArgs),
     /// Run one read-only ClickHouse statement.
     Query(QueryArgs),
+    /// Serve read-only agent investigation tools over MCP stdio.
+    Mcp(ClickHouseArgs),
 }
 
 #[derive(Debug, clap::Args)]
