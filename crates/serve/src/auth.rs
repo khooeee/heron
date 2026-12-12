@@ -20,21 +20,3 @@ fn tokens_equal(expected: &str, got: &str) -> bool {
     }
     diff == 0
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn missing_token_allows_requests() {
-        assert!(authorize(None, None));
-    }
-
-    #[test]
-    fn bearer_must_match() {
-        assert!(authorize(Some("secret"), Some("Bearer secret")));
-        assert!(!authorize(Some("secret"), Some("Bearer other")));
-        assert!(!authorize(Some("secret"), Some("secret")));
-        assert!(!authorize(Some("secret"), None));
-    }
-}

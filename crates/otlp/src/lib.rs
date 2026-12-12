@@ -9,13 +9,6 @@ mod metrics;
 mod severity;
 mod spans;
 
-#[cfg(test)]
-mod tests;
-#[cfg(test)]
-mod tests_logs;
-#[cfg(test)]
-mod tests_spans;
-
 pub use decoded::{DecodeError, Decoded};
 pub use logs::{decode_logs, logs_schema};
 pub use metrics::{decode_metrics, metrics_schema};

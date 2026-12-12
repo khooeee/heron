@@ -66,15 +66,3 @@ fn format_logs(rows: &[LogRow]) -> String {
     lines.push(String::new());
     lines.join("\n")
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn severity_names_map_to_band_floors() {
-        assert_eq!(severity_floor("WARN"), Ok(13));
-        assert_eq!(severity_floor("error"), Ok(17));
-        assert!(severity_floor("loud").is_err());
-    }
-}

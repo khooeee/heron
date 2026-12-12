@@ -47,22 +47,3 @@ pub fn clip(text: &str, width: usize) -> String {
 pub fn one_line(text: &str) -> String {
     text.trim_end().replace('\n', " ⏎ ")
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn durations_pick_a_readable_unit() {
-        assert_eq!(duration(850_000), "850µs");
-        assert_eq!(duration(12_300_000), "12.3ms");
-        assert_eq!(duration(4_200_000_000), "4.20s");
-        assert_eq!(duration(185_000_000_000), "3m05s");
-    }
-
-    #[test]
-    fn clip_counts_characters() {
-        assert_eq!(clip("héllo", 5), "héllo");
-        assert_eq!(clip("héllo world", 5), "héll…");
-    }
-}

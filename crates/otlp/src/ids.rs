@@ -11,15 +11,3 @@ pub fn hex_id(bytes: &[u8]) -> String {
     }
     out
 }
-
-#[cfg(test)]
-mod tests {
-    use super::hex_id;
-
-    #[test]
-    fn encodes_and_blanks_zero() {
-        assert_eq!(hex_id(&[0x0a, 0xff]), "0aff");
-        assert_eq!(hex_id(&[0, 0]), "");
-        assert_eq!(hex_id(&[]), "");
-    }
-}

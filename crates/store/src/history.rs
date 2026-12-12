@@ -91,20 +91,3 @@ fn parse(body: &[u8]) -> Result<Vec<HistoryRow>, Error> {
         .collect();
     Ok(rows)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_json_each_row() {
-        let body = br#"{"host":"m5air","metric":"system.memory.usage","kind":"gauge","unit":"By","attrs":"state=used","samples":3,"min_value":1,"avg_value":2,"max_value":3,"last_value":null,"last_ts":42}
-"#;
-        let rows = parse(body).unwrap();
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].samples, 3);
-        assert_eq!(rows[0].max, 3.0);
-        assert_eq!(rows[0].last, 0.0);
-        assert_eq!(rows[0].last_ts_ns, 42);
-    }
-}

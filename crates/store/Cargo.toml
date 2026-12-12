@@ -11,8 +11,3 @@ reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-
-[dev-dependencies]
-otlp = { path = "../otlp" }
-tokio = { workspace = true, features = ["macros", "rt"] }
-opentelemetry-proto.workspace = true

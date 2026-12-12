@@ -2109,7 +2109,6 @@ dependencies = [
  "opentelemetry-proto",
  "otlp",
  "prost",
- "reqwest",
  "rustls",
  "store",
  "thiserror",
@@ -2190,13 +2189,10 @@ name = "store"
 version = "0.1.0"
 dependencies = [
  "arrow",
- "opentelemetry-proto",
- "otlp",
  "reqwest",
  "serde",
  "serde_json",
  "thiserror",
- "tokio",
 ]
 
 [[package]]
