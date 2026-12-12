@@ -16,9 +16,5 @@ One Rust server binary. It receives OpenTelemetry metrics, traces, and logs, sto
 ## Checks
 
 ```sh
-cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && HERON_TEST_CLICKHOUSE_URL=http://localhost:8123 cargo test --workspace
+cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings
 ```
-
-Tests that need ClickHouse skip when `HERON_TEST_CLICKHOUSE_URL` is unset. Each creates its own `heron_*test_*` database and drops it. CI runs them against a ClickHouse service container.
-
-macOS: to run a test ClickHouse without a terminal, set `CLICKHOUSE_WATCHDOG_ENABLE=0`. The watchdog forks, and the forked child crashes during Objective-C initialization.

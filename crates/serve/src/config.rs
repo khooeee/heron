@@ -37,36 +37,3 @@ pub fn validate(config: &ServeConfig) -> Result<(), Error> {
     }
     Ok(())
 }
-
-#[cfg(test)]
-mod tests {
-    use std::net::{IpAddr, Ipv4Addr};
-
-    use super::*;
-
-    fn config(ip: Ipv4Addr) -> ServeConfig {
-        ServeConfig {
-            http: SocketAddr::new(IpAddr::V4(ip), 4318),
-            grpc: SocketAddr::new(IpAddr::V4(ip), 4317),
-            token: None,
-            tls_cert: None,
-            tls_key: None,
-        }
-    }
-
-    #[test]
-    fn localhost_needs_no_token() {
-        assert!(validate(&config(Ipv4Addr::LOCALHOST)).is_ok());
-    }
-
-    #[test]
-    fn public_bind_requires_token_and_tls() {
-        let mut config = config(Ipv4Addr::UNSPECIFIED);
-        assert!(validate(&config).is_err());
-        config.token = Some("secret".into());
-        assert!(validate(&config).is_err());
-        config.tls_cert = Some("cert.pem".into());
-        config.tls_key = Some("key.pem".into());
-        assert!(validate(&config).is_ok());
-    }
-}

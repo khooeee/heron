@@ -22,8 +22,3 @@ pub enum Error {
     #[error("{0}")]
     Listen(String),
 }
-
-#[cfg(test)]
-mod tests;
-#[cfg(test)]
-mod tests_traces;

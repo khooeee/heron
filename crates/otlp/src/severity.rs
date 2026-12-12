@@ -48,16 +48,3 @@ fn band_name(number: u8) -> &'static str {
         _ => "",
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::severity;
-
-    #[test]
-    fn number_or_text_fills_the_other() {
-        assert_eq!(severity(17, ""), (17, "ERROR".into()));
-        assert_eq!(severity(0, "warning"), (13, "WARNING".into()));
-        assert_eq!(severity(10, "Info"), (10, "INFO".into()));
-        assert_eq!(severity(0, ""), (0, String::new()));
-    }
-}

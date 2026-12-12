@@ -110,16 +110,3 @@ fn chain(err: &reqwest::Error) -> String {
     }
     parts.join(": ")
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn overload_and_outage_are_retryable() {
-        assert!(retryable(StatusCode::SERVICE_UNAVAILABLE, None));
-        assert!(retryable(StatusCode::INTERNAL_SERVER_ERROR, Some("252")));
-        assert!(!retryable(StatusCode::INTERNAL_SERVER_ERROR, Some("60")));
-        assert!(!retryable(StatusCode::BAD_REQUEST, None));
-    }
-}

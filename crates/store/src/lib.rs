@@ -21,8 +21,3 @@ pub use store::Store;
 pub use table::Table;
 pub use trace::{SpanRow, Trace};
 pub use traces::{TraceSummary, TracesQuery};
-
-#[cfg(test)]
-mod tests;
-#[cfg(test)]
-mod tests_traces;

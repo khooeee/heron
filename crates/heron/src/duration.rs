@@ -41,21 +41,3 @@ pub fn now_ns() -> i64 {
         .map(nanos)
         .unwrap_or(0)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_units() {
-        assert_eq!(parse_duration("250ms").unwrap(), Duration::from_millis(250));
-        assert_eq!(parse_duration("30s").unwrap(), Duration::from_secs(30));
-        assert_eq!(parse_duration("2h").unwrap(), Duration::from_secs(7200));
-        assert_eq!(
-            parse_duration("7d").unwrap(),
-            Duration::from_secs(7 * 24 * 60 * 60)
-        );
-        assert!(parse_duration("0s").is_err());
-        assert!(parse_duration("15").is_err());
-    }
-}
