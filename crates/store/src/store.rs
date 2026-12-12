@@ -3,7 +3,7 @@ use arrow::array::RecordBatch;
 use crate::client::Http;
 use crate::insert::arrow_stream;
 use crate::logs::{logs, LogRow, LogsQuery};
-use crate::trace::{trace, Trace};
+use crate::trace::{trace, Trace, MAX_LOGS, MAX_SPANS};
 use crate::traces::{traces, TraceSummary, TracesQuery};
 use crate::{history, schema, ClickHouse, Error, HistoryQuery, HistoryRow, Table};
 
@@ -53,7 +53,23 @@ impl Store {
 
     /// One request's spans and the log lines written inside it. `trace_id` is hex.
     pub async fn trace(&self, trace_id: &str) -> Result<Trace, Error> {
-        trace(&self.http, &trace_id.to_ascii_lowercase()).await
+        self.trace_with_limits(trace_id, MAX_SPANS, MAX_LOGS).await
+    }
+
+    /// Read at most the given number of spans and most recent logs for a trace.
+    pub async fn trace_with_limits(
+        &self,
+        trace_id: &str,
+        span_limit: usize,
+        log_limit: usize,
+    ) -> Result<Trace, Error> {
+        trace(
+            &self.http,
+            &trace_id.to_ascii_lowercase(),
+            span_limit,
+            log_limit,
+        )
+        .await
     }
 
     /// The most recent matching log lines, oldest first.

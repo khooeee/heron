@@ -1,5 +1,7 @@
 //! Spans and logs round-trip through ClickHouse. Needs `HERON_TEST_CLICKHOUSE_URL`.
 
+mod turns;
+
 use opentelemetry_proto::tonic::collector::logs::v1::ExportLogsServiceRequest;
 use opentelemetry_proto::tonic::collector::trace::v1::ExportTraceServiceRequest;
 use opentelemetry_proto::tonic::common::v1::any_value::Value;
@@ -220,6 +222,12 @@ async fn traces_and_logs_link_by_trace_id() {
     assert_eq!(trace.spans[1].status, "error");
     assert_eq!(trace.logs.len(), 1);
     assert_eq!(trace.logs[0].span_id, "02".repeat(8));
+    let limited = store
+        .trace_with_limits(&"aa".repeat(16), 1, 1)
+        .await
+        .unwrap();
+    assert_eq!(limited.spans.len(), 1);
+    assert_eq!(limited.logs, trace.logs);
 
     let base = LogsQuery {
         limit: 10,

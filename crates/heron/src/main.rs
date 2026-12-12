@@ -4,6 +4,7 @@ mod duration;
 mod format;
 mod history;
 mod logs;
+mod mcp;
 mod query;
 mod serve;
 mod trace;
@@ -23,6 +24,7 @@ async fn main() -> ExitCode {
         Command::Trace(args) => trace::run(args).await,
         Command::Logs(args) => logs::run(args).await,
         Command::Query(args) => query::run(args).await,
+        Command::Mcp(args) => mcp::run(args).await,
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

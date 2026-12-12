@@ -17,6 +17,7 @@ pub async fn run(args: TracesArgs) -> Result<(), String> {
             errors_only: args.errors,
             min_duration_ns,
             limit: args.limit,
+            completed_turns_only: false,
         })
         .await
         .map_err(|err| err.to_string())?;

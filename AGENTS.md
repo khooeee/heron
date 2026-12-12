@@ -8,6 +8,7 @@ One Rust server binary. It receives OpenTelemetry metrics, traces, and logs, sto
 - `crates/store`: ClickHouse over HTTP. `schema.rs` has the three tables. `history.rs`, `traces.rs`, `trace.rs`, and `logs.rs` are the CLI queries. `table.rs` routes inserts.
 - `crates/serve`: HTTP `:4318` (`/v1/metrics`, `/v1/traces`, `/v1/logs`) and gRPC `:4317` (all three services), bearer token, and TLS when the bind address is not loopback. `ingest.rs` maps a signal to its decoder and table.
 - `crates/heron`: one file per command (`serve`, `history`, `traces`, `trace`, `logs`, `query`), plus the `--clickhouse-*` flags and shared formatting.
+- `crates/heron/src/mcp.rs`: stdio MCP server for listing completed agent turns and inspecting a trace using the same ClickHouse queries as the CLI.
 - `examples/collector-hostmetrics.yaml`: Collector config that scrapes a machine and sends it here.
 
 `ts` (a span's start) leaves the decoder as Unix nanoseconds in an `Int64` and is sent to ClickHouse as an Arrow UTC timestamp, stored as `DateTime64(9, 'UTC')`. Writes are acknowledged after ClickHouse confirms the insert (`async_insert` with `wait_for_async_insert`). Retention is the table's TTL.

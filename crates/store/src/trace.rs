@@ -1,12 +1,12 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::client::Http;
 use crate::logs::{logs, LogRow, LogsQuery};
 use crate::rows::{json_rows, JSON_ROWS};
 use crate::Error;
 
-const MAX_SPANS: usize = 10_000;
-const MAX_LOGS: usize = 10_000;
+pub(crate) const MAX_SPANS: usize = 10_000;
+pub(crate) const MAX_LOGS: usize = 10_000;
 
 /// Every span of one request, plus the log lines written inside it.
 #[derive(Debug, Clone, PartialEq)]
@@ -15,7 +15,7 @@ pub struct Trace {
     pub logs: Vec<LogRow>,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct SpanRow {
     pub span_id: String,
     pub parent_span_id: String,
@@ -36,8 +36,14 @@ WHERE trace_id = {trace:String}
 ORDER BY ts, span_id";
 
 /// Spans and logs ordered by time. `trace_id` is lowercase hex.
-pub async fn trace(http: &Http, trace_id: &str) -> Result<Trace, Error> {
-    let sql = format!("{SQL}\nLIMIT {MAX_SPANS}\nFORMAT JSONEachRow");
+pub async fn trace(
+    http: &Http,
+    trace_id: &str,
+    span_limit: usize,
+    log_limit: usize,
+) -> Result<Trace, Error> {
+    let span_limit = span_limit.clamp(1, MAX_SPANS);
+    let sql = format!("{SQL}\nLIMIT {span_limit}\nFORMAT JSONEachRow");
     let params = [("param_trace", trace_id), JSON_ROWS];
     let body = http.run(&params, sql).await?;
     let spans = json_rows::<SpanRow>(&body)?;
@@ -45,7 +51,7 @@ pub async fn trace(http: &Http, trace_id: &str) -> Result<Trace, Error> {
         http,
         &LogsQuery {
             trace_id: Some(trace_id.to_string()),
-            limit: MAX_LOGS,
+            limit: log_limit.clamp(1, MAX_LOGS),
             ..LogsQuery::default()
         },
     )

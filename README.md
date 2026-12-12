@@ -59,6 +59,20 @@ telemetrygen logs --otlp-insecure --otlp-endpoint 127.0.0.1:4317 --logs 5 --body
 
 `system.memory.usage` is bytes. `system.cpu.utilization` is a fraction. `system.cpu.time` is a cumulative sum, shown as the collector sent it.
 
+## Inspect agent turns from Codex
+
+`heron mcp` exposes two read-only tools over stdio using the same ClickHouse settings as the CLI. From a Heron checkout, build the binary and register it with Codex.
+
+```sh
+cargo build --release -p heron
+codex mcp add heron -- "$PWD/target/release/heron" mcp
+```
+
+Start a new Codex session and ask, “Which tool call took the longest in my last completed Birdsong turn? Include the trace ID.”
+
+- `list_turns` searches by service and lookback. It can filter for a minimum duration or for errors, and only includes turns whose root span has arrived.
+- `get_trace` takes a trace ID and returns spans linked by parent ID and logs linked by span ID. It returns up to 100 spans and 30 logs and flags truncated results.
+
 ## Storage
 
 Each OTLP export is converted to one Arrow batch and inserted with `async_insert`, so ClickHouse groups small exports from many machines into larger parts. Heron answers the sender only after ClickHouse has written the rows. If ClickHouse is down or overloaded, ingest returns HTTP 503 or gRPC `UNAVAILABLE` and the Collector retries.
