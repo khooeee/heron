@@ -5,7 +5,7 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use rmcp::{schemars, tool, tool_router, ServiceExt};
 use serde::Deserialize;
 use serde_json::json;
-use store::{Store, TracesQuery};
+use store::{ComparisonQuery, Store, TracesQuery};
 
 use crate::clickhouse_args::ClickHouseArgs;
 use crate::duration::{nanos, now_ns, parse_duration};
@@ -33,6 +33,24 @@ struct Heron {
 
 #[tool_router(server_handler)]
 impl Heron {
+    #[tool(
+        description = "Compare two adjacent, equal-length windows of completed agent turns for one service, such as birdsong. Returns turn counts, error rates as fractions, approximate p95 durations in nanoseconds, slowest trace IDs, and tools with increased p95 and samples in both windows.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn compare_windows(
+        &self,
+        Parameters(input): Parameters<CompareWindows>,
+    ) -> CallToolResult {
+        let query = match input.into_query() {
+            Ok(query) => query,
+            Err(err) => return tool_error(err),
+        };
+        match self.store.compare_windows(query).await {
+            Ok(comparison) => CallToolResult::structured(json!(comparison)),
+            Err(err) => tool_error(err.to_string()),
+        }
+    }
+
     #[tool(
         description = "List OpenTelemetry agent turns by completion time, most recent first. Use service birdsong for Birdsong turns. Returns trace IDs, durations in nanoseconds, and span and error counts.",
         annotations(read_only_hint = true, open_world_hint = false)
@@ -88,6 +106,44 @@ impl Heron {
             "spans_truncated": spans_truncated,
             "logs_truncated": logs_truncated,
         }))
+    }
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+struct CompareWindows {
+    /// Service that emitted the turn's root span, such as birdsong.
+    service: String,
+    /// Length of each window, such as 30m or 2h. Defaults to 30m.
+    window: Option<String>,
+    /// How far ago the recent window ended, such as 1h. Omit to end at the current time.
+    end_ago: Option<String>,
+}
+
+impl CompareWindows {
+    fn into_query(self) -> Result<ComparisonQuery, String> {
+        if self.service.trim().is_empty() {
+            return Err("Service must be non-empty.".into());
+        }
+        let window = parse_duration(self.window.as_deref().unwrap_or("30m"))?;
+        let end_ago = self
+            .end_ago
+            .as_deref()
+            .map(parse_duration)
+            .transpose()?
+            .unwrap_or_default();
+        if window.saturating_mul(2).saturating_add(end_ago) > MAX_LOOKBACK {
+            return Err("Both windows must fit within the last 7 days.".into());
+        }
+        let now = now_ns();
+        let recent_end_ns = now.saturating_sub(nanos(end_ago));
+        let split_ns = recent_end_ns.saturating_sub(nanos(window));
+        Ok(ComparisonQuery {
+            service: self.service,
+            scan_start_ns: now.saturating_sub(nanos(MAX_LOOKBACK)),
+            baseline_start_ns: split_ns.saturating_sub(nanos(window)),
+            split_ns,
+            recent_end_ns,
+        })
     }
 }
 

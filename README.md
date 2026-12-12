@@ -61,7 +61,7 @@ telemetrygen logs --otlp-insecure --otlp-endpoint 127.0.0.1:4317 --logs 5 --body
 
 ## Inspect agent turns from Codex
 
-`heron mcp` exposes two read-only tools over stdio using the same ClickHouse settings as the CLI. From a Heron checkout, build the binary and register it with Codex.
+`heron mcp` exposes read-only tools over stdio using the same ClickHouse settings as the CLI. From a Heron checkout, build the binary and register it with Codex.
 
 ```sh
 cargo build --release -p heron
@@ -72,6 +72,9 @@ Start a new Codex session and ask, “Which tool call took the longest in my las
 
 - `list_turns` searches by service and lookback. It can filter for a minimum duration or for errors, and only includes turns whose root span has arrived.
 - `get_trace` takes a trace ID and returns spans linked by parent ID and logs linked by span ID. It returns up to 100 spans and 30 logs and flags truncated results.
+- `compare_windows` compares turns completed in two adjacent windows of equal length for one service. It defaults to the last 30 minutes versus the preceding 30 minutes. Pass `window` to change the length or `end_ago` to compare earlier windows. Results include turn counts, the fraction of turns with a failed span, estimated p95 latency, and trace IDs for the slowest examples. Tool slowdowns include counts from both windows so you can see how much data supports each comparison.
+
+Try asking, “Were Birdsong turns slower in the last 30 minutes than the previous 30 minutes? Show the sample sizes and cite a slow trace.”
 
 ## Storage
 
