@@ -40,12 +40,9 @@ const TRACE_SUMMARY: &str = "
     if(countIf(parent_span_id = '') > 0,
        argMinIf(name, ts, parent_span_id = ''), argMin(name, ts)) AS root_name";
 
-const TURN_ROOT: &str = "WITH (
-    parent_span_id = ''
-    AND ({service:String} = '' OR service = {service:String})
+pub(crate) const AGENT_ROOT: &str = "parent_span_id = ''
     AND (attrs['gen_ai.operation.name'] = 'invoke_agent'
-         OR name = 'invoke_agent' OR startsWith(name, 'invoke_agent '))
-) AS turn_root";
+         OR name = 'invoke_agent' OR startsWith(name, 'invoke_agent '))";
 
 const TURN_SUMMARY: &str = "
     toUnixTimestamp64Nano(minIf(ts, turn_root)) AS start_ns,
@@ -77,9 +74,12 @@ struct Raw {
 /// Newest first.
 pub async fn traces(http: &Http, query: &TracesQuery) -> Result<Vec<TraceSummary>, Error> {
     let limit = query.limit.clamp(1, 10_000);
+    let turn_root = format!(
+        "WITH ({AGENT_ROOT} AND ({{service:String}} = '' OR service = {{service:String}})) AS turn_root"
+    );
     let (root, summary, filter, recency) = if query.completed_turns_only {
         (
-            TURN_ROOT,
+            turn_root.as_str(),
             TURN_SUMMARY,
             "AND countIf(turn_root) > 0",
             "start_ns + trace_duration_ns",

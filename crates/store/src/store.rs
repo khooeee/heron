@@ -1,11 +1,15 @@
 use arrow::array::RecordBatch;
 
 use crate::client::Http;
+use crate::comparison::compare;
 use crate::insert::arrow_stream;
 use crate::logs::{logs, LogRow, LogsQuery};
 use crate::trace::{trace, Trace, MAX_LOGS, MAX_SPANS};
 use crate::traces::{traces, TraceSummary, TracesQuery};
-use crate::{history, schema, ClickHouse, Error, HistoryQuery, HistoryRow, Table};
+use crate::{
+    history, schema, ClickHouse, ComparisonQuery, Error, HistoryQuery, HistoryRow, Table,
+    WindowComparison,
+};
 
 /// Heron's tables in ClickHouse. Cheap to clone; clones share one connection pool.
 #[derive(Clone)]
@@ -49,6 +53,11 @@ impl Store {
     /// Requests in the window, newest first.
     pub async fn traces(&self, query: TracesQuery) -> Result<Vec<TraceSummary>, Error> {
         traces(&self.http, &query).await
+    }
+
+    /// Compare completed turns and tool calls across two adjacent windows.
+    pub async fn compare_windows(&self, query: ComparisonQuery) -> Result<WindowComparison, Error> {
+        compare(&self.http, query).await
     }
 
     /// One request's spans and the log lines written inside it. `trace_id` is hex.
