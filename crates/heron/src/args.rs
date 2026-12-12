@@ -31,6 +31,10 @@ pub enum Command {
     Query(QueryArgs),
     /// Serve read-only agent investigation tools over MCP stdio.
     Mcp(ClickHouseArgs),
+    /// Show latency alerts, newest first.
+    Alerts(AlertsArgs),
+    /// Serve the read-only alert and trace dashboard on loopback.
+    Web(WebArgs),
 }
 
 #[derive(Debug, clap::Args)]
@@ -51,6 +55,29 @@ pub struct ServeArgs {
     pub tls_cert: Option<PathBuf>,
     #[arg(long)]
     pub tls_key: Option<PathBuf>,
+    /// Evaluate a p95 latency alert for this service, such as birdsong.
+    #[arg(long, env = "HERON_ALERT_SERVICE")]
+    pub alert_service: Option<String>,
+    /// Length of each comparison window. Defaults to 30m.
+    #[arg(long, requires = "alert_service")]
+    pub alert_window: Option<String>,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct AlertsArgs {
+    #[command(flatten)]
+    pub clickhouse: ClickHouseArgs,
+    #[arg(long, default_value_t = 50, value_parser = clap::value_parser!(u16).range(1..=200))]
+    pub limit: u16,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct WebArgs {
+    #[command(flatten)]
+    pub clickhouse: ClickHouseArgs,
+    /// HTTP port on 127.0.0.1.
+    #[arg(long, default_value_t = 8080)]
+    pub port: u16,
 }
 
 #[derive(Debug, clap::Args)]

@@ -27,7 +27,7 @@ pub fn trace_id(text: &str) -> Result<String, String> {
 
 /// Spans as a tree, each followed by the log lines written inside it. Offsets are from
 /// the first span or log line. Log lines that name no known span come last.
-fn format_trace(id: &str, trace: &Trace) -> String {
+pub(crate) fn format_trace(id: &str, trace: &Trace) -> String {
     let start = trace
         .spans
         .iter()

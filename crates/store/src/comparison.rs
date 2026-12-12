@@ -7,6 +7,8 @@ use crate::Error;
 
 mod hosts;
 
+pub use hosts::{HostComparison, Samples};
+
 pub struct ComparisonQuery {
     pub service: String,
     /// Earliest span start to scan, including turns that begin before the baseline window.
@@ -16,46 +18,77 @@ pub struct ComparisonQuery {
     pub recent_end_ns: i64,
 }
 
-#[derive(Serialize)]
+#[derive(Deserialize, Serialize)]
 pub struct WindowComparison {
     service: String,
-    baseline: Window,
-    recent: Window,
-    tool_slowdowns: Vec<ToolSlowdown>,
+    pub baseline: Window,
+    pub recent: Window,
+    pub tool_slowdowns: Vec<ToolSlowdown>,
     #[serde(flatten)]
     host_context: hosts::HostContext,
 }
 
-#[derive(Serialize)]
-struct Window {
-    start_ns: i64,
-    end_ns: i64,
-    #[serde(flatten)]
-    stats: WindowStats,
-}
+impl WindowComparison {
+    pub fn hosts(&self) -> &[HostComparison] {
+        &self.host_context.hosts
+    }
 
-#[derive(Default, Deserialize, Serialize)]
-struct WindowStats {
-    #[serde(skip_serializing)]
-    is_recent: u8,
-    turns: u64,
-    unattributed_turns: u64,
-    failed_turns: u64,
-    error_rate: Option<f64>,
-    p95_duration_ns: Option<i64>,
-    slowest_trace_id: Option<String>,
+    pub fn hosts_truncated(&self) -> bool {
+        self.host_context.hosts_truncated
+    }
 }
 
 #[derive(Deserialize, Serialize)]
-struct ToolSlowdown {
-    tool: String,
-    baseline_calls: u64,
-    recent_calls: u64,
-    baseline_p95_ns: i64,
-    recent_p95_ns: i64,
-    p95_increase_ns: i64,
-    slowest_recent_trace_id: String,
+pub struct Window {
+    pub start_ns: i64,
+    pub end_ns: i64,
+    #[serde(flatten)]
+    pub stats: WindowStats,
 }
+
+#[derive(Default, Deserialize, Serialize)]
+pub struct WindowStats {
+    #[serde(skip_serializing, default)]
+    is_recent: u8,
+    pub turns: u64,
+    unattributed_turns: u64,
+    failed_turns: u64,
+    pub error_rate: Option<f64>,
+    pub p95_duration_ns: Option<i64>,
+    pub slowest_trace_id: Option<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct ToolSlowdown {
+    pub tool: String,
+    pub baseline_calls: u64,
+    pub recent_calls: u64,
+    pub baseline_p95_ns: i64,
+    pub recent_p95_ns: i64,
+    p95_increase_ns: i64,
+    pub slowest_recent_trace_id: String,
+}
+
+#[derive(Default, Deserialize)]
+pub struct TurnLatency {
+    is_recent: u8,
+    pub turns: u64,
+    pub p95_duration_ns: Option<i64>,
+}
+
+#[derive(Default)]
+pub struct LatencyComparison {
+    pub baseline: TurnLatency,
+    pub recent: TurnLatency,
+}
+
+const LATENCY: &str = "
+    SELECT completed_ns >= {split_ns:Int64} AS is_recent,
+           count() AS turns,
+           toInt64(quantileTDigest(0.95)(turn_duration_ns)) AS p95_duration_ns
+    FROM completed_turns
+    GROUP BY is_recent
+    FORMAT JSONEachRow";
 
 const WINDOW_STATS: &str = "
     SELECT completed_ns >= {split_ns:Int64} AS is_recent,
@@ -102,21 +135,40 @@ const TOOL_SLOWDOWNS: &str = "
     LIMIT 10
     FORMAT JSONEachRow";
 
-pub async fn compare(http: &Http, query: ComparisonQuery) -> Result<WindowComparison, Error> {
-    let scan_start = query.scan_start_ns.to_string();
-    let baseline_start = query.baseline_start_ns.to_string();
-    let split = query.split_ns.to_string();
-    let recent_end = query.recent_end_ns.to_string();
-    let params = [
-        ("param_service", query.service.as_str()),
-        ("param_scan_start_ns", scan_start.as_str()),
-        ("param_baseline_start_ns", baseline_start.as_str()),
-        ("param_split_ns", split.as_str()),
-        ("param_recent_end_ns", recent_end.as_str()),
-        JSON_ROWS,
-    ];
+struct TurnQuery<'a> {
+    service: &'a str,
+    scan_start: String,
+    baseline_start: String,
+    split: String,
+    recent_end: String,
+}
+
+impl<'a> TurnQuery<'a> {
+    fn new(query: &'a ComparisonQuery) -> Self {
+        Self {
+            service: &query.service,
+            scan_start: query.scan_start_ns.to_string(),
+            baseline_start: query.baseline_start_ns.to_string(),
+            split: query.split_ns.to_string(),
+            recent_end: query.recent_end_ns.to_string(),
+        }
+    }
+
+    fn params(&self) -> [(&str, &str); 6] {
+        [
+            ("param_service", self.service),
+            ("param_scan_start_ns", &self.scan_start),
+            ("param_baseline_start_ns", &self.baseline_start),
+            ("param_split_ns", &self.split),
+            ("param_recent_end_ns", &self.recent_end),
+            JSON_ROWS,
+        ]
+    }
+}
+
+fn completed_turns() -> String {
     // Take one agent root per trace and assign all its spans to the window where it ended.
-    let cte = format!(
+    format!(
         "WITH fromUnixTimestamp64Nano({{scan_start_ns:Int64}}, 'UTC') AS scan_start,
               fromUnixTimestamp64Nano({{recent_end_ns:Int64}}, 'UTC') AS recent_end,
               completed_turns AS (
@@ -131,7 +183,29 @@ pub async fn compare(http: &Http, query: ComparisonQuery) -> Result<WindowCompar
                   HAVING completed_ns >= {{baseline_start_ns:Int64}}
                      AND completed_ns < {{recent_end_ns:Int64}}
               )"
-    );
+    )
+}
+
+pub async fn latency(http: &Http, query: &ComparisonQuery) -> Result<LatencyComparison, Error> {
+    let query = TurnQuery::new(query);
+    let body = http
+        .run(&query.params(), format!("{}{LATENCY}", completed_turns()))
+        .await?;
+    let mut comparison = LatencyComparison::default();
+    for window in json_rows::<TurnLatency>(&body)? {
+        if window.is_recent == 0 {
+            comparison.baseline = window;
+        } else {
+            comparison.recent = window;
+        }
+    }
+    Ok(comparison)
+}
+
+pub async fn compare(http: &Http, query: ComparisonQuery) -> Result<WindowComparison, Error> {
+    let turn_query = TurnQuery::new(&query);
+    let params = turn_query.params();
+    let cte = completed_turns();
     let body = http.run(&params, format!("{cte}{WINDOW_STATS}")).await?;
     let mut baseline = Window {
         start_ns: query.baseline_start_ns,

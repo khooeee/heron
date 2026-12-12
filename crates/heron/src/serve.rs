@@ -1,9 +1,14 @@
 use serve::ServeConfig;
 use store::Store;
 
+use crate::alert_rule::AlertRule;
 use crate::args::{listen_addr, token, ServeArgs};
 
 pub async fn run(args: ServeArgs) -> Result<(), String> {
+    let rule = args
+        .alert_service
+        .map(|service| AlertRule::new(service, args.alert_window.as_deref()))
+        .transpose()?;
     let clickhouse = args.clickhouse.into_config();
     let target = format!("{} database {}", clickhouse.url, clickhouse.database);
     let store = Store::new(clickhouse).map_err(|err| err.to_string())?;
@@ -16,7 +21,11 @@ pub async fn run(args: ServeArgs) -> Result<(), String> {
         tls_key: args.tls_key,
     };
     eprintln!("heron clickhouse {target}");
-    serve::run(config, store)
-        .await
-        .map_err(|err| err.to_string())
+    serve::validate(&config).map_err(|err| err.to_string())?;
+    let worker = rule.map(|rule| tokio::spawn(rule.run(store.clone())));
+    let result = serve::run(config, store).await;
+    if let Some(worker) = worker {
+        worker.abort();
+    }
+    result.map_err(|err| err.to_string())
 }
