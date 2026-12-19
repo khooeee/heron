@@ -1,4 +1,5 @@
 import Heron.Flatten
+import Heron.Signals
 
 namespace Heron.ClickHouse
 
@@ -44,6 +45,26 @@ def spansSchema : String :=
   "ENGINE = MergeTree PARTITION BY toDate(ts) ORDER BY (service, name, ts) " ++
   "TTL toDateTime(ts) + INTERVAL 7 DAY SETTINGS ttl_only_drop_parts = 1"
 
+def metricsSchema : String :=
+  "CREATE TABLE IF NOT EXISTS metrics (" ++
+  "ts DateTime64(9, 'UTC') CODEC(DoubleDelta, ZSTD), " ++
+  "host LowCardinality(String), service LowCardinality(String), " ++
+  "metric LowCardinality(String), kind LowCardinality(String), unit LowCardinality(String), " ++
+  "attrs Map(LowCardinality(String), String) CODEC(ZSTD), value Float64 CODEC(Gorilla, ZSTD)) " ++
+  "ENGINE = MergeTree PARTITION BY toDate(ts) ORDER BY (host, metric, ts) " ++
+  "TTL toDateTime(ts) + INTERVAL 7 DAY SETTINGS ttl_only_drop_parts = 1"
+
+def logsSchema : String :=
+  "CREATE TABLE IF NOT EXISTS logs (" ++
+  "ts DateTime64(9, 'UTC') CODEC(Delta, ZSTD), service LowCardinality(String), " ++
+  "host LowCardinality(String), severity LowCardinality(String), severity_number UInt8, " ++
+  "body String CODEC(ZSTD), trace_id String CODEC(ZSTD), span_id String CODEC(ZSTD), " ++
+  "attrs Map(LowCardinality(String), String) CODEC(ZSTD), " ++
+  "resource Map(LowCardinality(String), String) CODEC(ZSTD), " ++
+  "INDEX trace_id_bloom trace_id TYPE bloom_filter(0.001) GRANULARITY 1) " ++
+  "ENGINE = MergeTree PARTITION BY toDate(ts) ORDER BY (service, ts) " ++
+  "TTL toDateTime(ts) + INTERVAL 7 DAY SETTINGS ttl_only_drop_parts = 1"
+
 def migrate : IO Unit := do
   let db ← database
   -- Database creation cannot run inside the database itself.
@@ -54,11 +75,25 @@ def migrate : IO Unit := do
   if out.exitCode != 0 then
     throw (IO.userError s!"ClickHouse migrate failed: {out.stderr.trim} {out.stdout.trim}")
   exec spansSchema
+  exec metricsSchema
+  exec logsSchema
 
 def insertSpans (spans : Array Heron.Flatten.StoredSpan) : IO Unit := do
   if spans.isEmpty then return
   let body := String.intercalate "\n" (spans.toList.map Heron.Flatten.toJsonRow)
   let _ ← request "INSERT INTO spans FORMAT JSONEachRow" (some body)
+  return ()
+
+def insertMetrics (rows : Array Heron.Signals.StoredMetric) : IO Unit := do
+  if rows.isEmpty then return
+  let body := String.intercalate "\n" (rows.toList.map Heron.Signals.metricToJsonRow)
+  let _ ← request "INSERT INTO metrics FORMAT JSONEachRow" (some body)
+  return ()
+
+def insertLogs (rows : Array Heron.Signals.StoredLog) : IO Unit := do
+  if rows.isEmpty then return
+  let body := String.intercalate "\n" (rows.toList.map Heron.Signals.logToJsonRow)
+  let _ ← request "INSERT INTO logs FORMAT JSONEachRow" (some body)
   return ()
 
 end Heron.ClickHouse

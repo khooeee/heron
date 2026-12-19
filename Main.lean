@@ -22,8 +22,20 @@ def listTraces : IO Unit := do
   IO.println "trace_id\tfirst_seen\tspans"
   IO.print rows
 
+def listLogs : IO Unit := do
+  let rows ← Heron.ClickHouse.query
+    "SELECT ts, service, severity, body, trace_id FROM logs ORDER BY ts DESC LIMIT 20 FORMAT TabSeparated"
+  IO.println "ts\tservice\tseverity\tbody\ttrace_id"
+  IO.print rows
+
+def listMetrics : IO Unit := do
+  let rows ← Heron.ClickHouse.query
+    "SELECT ts, service, metric, kind, value, unit FROM metrics ORDER BY ts DESC LIMIT 20 FORMAT TabSeparated"
+  IO.println "ts\tservice\tmetric\tkind\tvalue\tunit"
+  IO.print rows
+
 def usage : IO Unit :=
-  IO.println "usage: heron [serve [--port 4317]] | heron trace <trace-id> | heron traces"
+  IO.println "usage: heron [serve [--port 4317]] | heron trace <trace-id> | heron traces | heron logs | heron metrics"
 
 def main (args : List String) : IO Unit := do
   match args with
@@ -35,4 +47,6 @@ def main (args : List String) : IO Unit := do
       | none => usage
   | ["trace", id] => showTrace id
   | ["traces"] => listTraces
+  | ["logs"] => listLogs
+  | ["metrics"] => listMetrics
   | _ => usage
