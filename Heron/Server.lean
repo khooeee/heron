@@ -1,9 +1,11 @@
 import Grpc.Server
+import Grpc.Tls
 import H2.Server
 import Heron.Protocol
 import Heron.Flatten
 import Heron.Signals
 import Heron.ClickHouse
+import Heron.Auth
 
 open opentelemetry.proto
 
@@ -14,7 +16,15 @@ def encodeResponse {α : Type} [Protobuf.ProtoMessage α] (v : α) : ByteArray :
   | .ok b => b
   | .error _ => ByteArray.empty
 
-def traceHandler (reqBytes : ByteArray) : IO (ByteArray × Grpc.Status) := do
+/-- Reject unauthenticated calls before touching the request body. -/
+def checkAuth (token : Option String) (ctx : Grpc.ServerCallContext) : Option Grpc.Status :=
+  if Heron.Auth.authorize token (ctx.metadata.get? "authorization") then none
+  else some (Grpc.Status.unauthenticated "unauthorized")
+
+def traceHandler (token : Option String) (ctx : Grpc.ServerCallContext)
+    (reqBytes : ByteArray) : IO (ByteArray × Grpc.Status) := do
+  if let some st := checkAuth token ctx then
+    return (ByteArray.empty, st)
   match Protobuf.decodeThe collector.trace.v1.ExportTraceServiceRequest reqBytes with
   | .error e => return (ByteArray.empty, Grpc.Status.invalidArgument (toString e))
   | .ok req =>
@@ -27,7 +37,10 @@ def traceHandler (reqBytes : ByteArray) : IO (ByteArray × Grpc.Status) := do
       IO.eprintln s!"heron: store failed: {e}"
       return (ByteArray.empty, Grpc.Status.internal (toString e))
 
-def metricsHandler (reqBytes : ByteArray) : IO (ByteArray × Grpc.Status) := do
+def metricsHandler (token : Option String) (ctx : Grpc.ServerCallContext)
+    (reqBytes : ByteArray) : IO (ByteArray × Grpc.Status) := do
+  if let some st := checkAuth token ctx then
+    return (ByteArray.empty, st)
   match Protobuf.decodeThe collector.metrics.v1.ExportMetricsServiceRequest reqBytes with
   | .error e => return (ByteArray.empty, Grpc.Status.invalidArgument (toString e))
   | .ok req =>
@@ -40,7 +53,10 @@ def metricsHandler (reqBytes : ByteArray) : IO (ByteArray × Grpc.Status) := do
       IO.eprintln s!"heron: store failed: {e}"
       return (ByteArray.empty, Grpc.Status.internal (toString e))
 
-def logsHandler (reqBytes : ByteArray) : IO (ByteArray × Grpc.Status) := do
+def logsHandler (token : Option String) (ctx : Grpc.ServerCallContext)
+    (reqBytes : ByteArray) : IO (ByteArray × Grpc.Status) := do
+  if let some st := checkAuth token ctx then
+    return (ByteArray.empty, st)
   match Protobuf.decodeThe collector.logs.v1.ExportLogsServiceRequest reqBytes with
   | .error e => return (ByteArray.empty, Grpc.Status.invalidArgument (toString e))
   | .ok req =>
@@ -53,15 +69,25 @@ def logsHandler (reqBytes : ByteArray) : IO (ByteArray × Grpc.Status) := do
       IO.eprintln s!"heron: store failed: {e}"
       return (ByteArray.empty, Grpc.Status.internal (toString e))
 
-def build : Grpc.Server :=
-  Grpc.Server.empty
-    |> (Grpc.Server.register · "opentelemetry.proto.collector.trace.v1.TraceService" "Export" traceHandler)
-    |> (Grpc.Server.register · "opentelemetry.proto.collector.metrics.v1.MetricsService" "Export" metricsHandler)
-    |> (Grpc.Server.register · "opentelemetry.proto.collector.logs.v1.LogsService" "Export" logsHandler)
+/-- Largest OTLP request accepted, matching the Rust server's 8 MiB message cap. -/
+def maxMsgSize : Nat := 8 * 1024 * 1024
 
-def serve (port : UInt16) : IO Unit := do
-  Heron.ClickHouse.migrate
-  IO.println s!"heron: listening for OTLP/gRPC on 127.0.0.1:{port}"
-  Grpc.Server.serveH2c build { host := "127.0.0.1", port }
+def build (token : Option String) : Grpc.Server :=
+  { Grpc.Server.empty with maxMsgSize }
+    |> (Grpc.Server.registerWithContext · "opentelemetry.proto.collector.trace.v1.TraceService" "Export" (traceHandler token))
+    |> (Grpc.Server.registerWithContext · "opentelemetry.proto.collector.metrics.v1.MetricsService" "Export" (metricsHandler token))
+    |> (Grpc.Server.registerWithContext · "opentelemetry.proto.collector.logs.v1.LogsService" "Export" (logsHandler token))
+
+/-- Serve OTLP/gRPC on loopback, plaintext or TLS when a cert/key pair is given. -/
+def serve (port : UInt16) (token : Option String)
+    (tls : Option (System.FilePath × System.FilePath)) : IO Unit := do
+  match tls with
+  | some (cert, key) =>
+    IO.println s!"heron: listening for OTLP/gRPC+TLS on 127.0.0.1:{port}"
+    Grpc.Server.serveTls (build token) { certPath := some cert, keyPath := some key }
+      { host := "127.0.0.1", port }
+  | none =>
+    IO.println s!"heron: listening for OTLP/gRPC on 127.0.0.1:{port}"
+    Grpc.Server.serveH2c (build token) { host := "127.0.0.1", port }
 
 end Heron.Server
