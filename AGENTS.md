@@ -1,8 +1,18 @@
 # Heron
 
-One Rust server binary. It receives OpenTelemetry metrics, traces, and logs, stores them in ClickHouse, and shows host history, requests, and logs from the terminal.
+One server binary. It receives OpenTelemetry metrics, traces, and logs, stores them in ClickHouse, and shows host history, requests, and logs from the terminal.
 
-## Code map
+A Lean rewrite is under way alongside the Rust binary. The Lean binary receives traces over OTLP/gRPC (`:4317`), stores spans in ClickHouse, and answers `heron trace <id>` and `heron traces`. Metrics and logs exports are accepted but not yet stored. The Rust binary remains the full-featured one until the Lean binary catches up.
+
+## Lean code map
+
+- `Heron/Protocol.lean`: OTLP wire types generated from the official schemas in `proto/` with Lean-zh/protobuf.
+- `Heron/Flatten.lean`: pure flattening of a trace export into stored spans, plus timestamp and JSON-row formatting. This is the part formal proofs will target first.
+- `Heron/ClickHouse.lean`: ClickHouse over HTTP via `curl`. Creates the `spans` table and inserts `JSONEachRow`. Set `HERON_CLICKHOUSE_URL` and `HERON_CLICKHOUSE_DB` to override the defaults.
+- `Heron/Server.lean`: gRPC services on `lean-grpc`. `Main.lean` dispatches `serve`, `trace`, and `traces`.
+- `Test/Main.lean`: pure tests for flattening, run with `lake build heron-test && ./.lake/build/bin/heron-test`.
+
+## Rust code map
 
 - `crates/otlp`: each OTLP export to one Arrow batch. `metrics.rs` keeps gauges and sums and skips histograms and summaries. `spans.rs` and `logs.rs` keep hex IDs and attribute maps (`map.rs`). `severity.rs` fills in log severity names and numbers from each other.
 - `crates/store`: ClickHouse over HTTP. `schema.rs` creates the telemetry and alert tables. `history.rs`, `traces.rs`, `trace.rs`, and `logs.rs` are the CLI queries. `comparison.rs` aggregates completed agent turns and tool calls across two windows. `comparison/hosts.rs` matches those turns to host metrics and reports sample coverage. `alerts.rs` stores alert transitions and reads saved comparisons. `table.rs` routes telemetry inserts.
@@ -17,6 +27,10 @@ One Rust server binary. It receives OpenTelemetry metrics, traces, and logs, sto
 
 ## Checks
 
+The Lean build needs `protoc` on `PATH` (or set `PROTOC` to one) and OpenSSL for `lean-grpc`.
+
 ```sh
+export LIBRARY_PATH="$(pkg-config --variable=libdir openssl)"
+lake build heron heron-test && ./.lake/build/bin/heron-test
 cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings
 ```
