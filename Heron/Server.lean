@@ -2,6 +2,7 @@ import Grpc.Server
 import H2.Server
 import Heron.Protocol
 import Heron.Flatten
+import Heron.Signals
 import Heron.ClickHouse
 
 open opentelemetry.proto
@@ -30,16 +31,27 @@ def metricsHandler (reqBytes : ByteArray) : IO (ByteArray × Grpc.Status) := do
   match Protobuf.decodeThe collector.metrics.v1.ExportMetricsServiceRequest reqBytes with
   | .error e => return (ByteArray.empty, Grpc.Status.invalidArgument (toString e))
   | .ok req =>
-    -- Accepted for now; metric storage lands in the next milestone.
-    IO.println s!"heron: accepted metrics export ({req.resource_metrics.size} resource(s), not yet stored)"
-    return (encodeResponse ({} : collector.metrics.v1.ExportMetricsServiceResponse), Grpc.Status.ok)
+    try
+      let rows := Heron.Signals.flattenMetrics req
+      Heron.ClickHouse.insertMetrics rows
+      IO.println s!"heron: stored {rows.size} metric point(s)"
+      return (encodeResponse ({} : collector.metrics.v1.ExportMetricsServiceResponse), Grpc.Status.ok)
+    catch e =>
+      IO.eprintln s!"heron: store failed: {e}"
+      return (ByteArray.empty, Grpc.Status.internal (toString e))
 
 def logsHandler (reqBytes : ByteArray) : IO (ByteArray × Grpc.Status) := do
   match Protobuf.decodeThe collector.logs.v1.ExportLogsServiceRequest reqBytes with
   | .error e => return (ByteArray.empty, Grpc.Status.invalidArgument (toString e))
   | .ok req =>
-    IO.println s!"heron: accepted logs export ({req.resource_logs.size} resource(s), not yet stored)"
-    return (encodeResponse ({} : collector.logs.v1.ExportLogsServiceResponse), Grpc.Status.ok)
+    try
+      let rows := Heron.Signals.flattenLogs req
+      Heron.ClickHouse.insertLogs rows
+      IO.println s!"heron: stored {rows.size} log record(s)"
+      return (encodeResponse ({} : collector.logs.v1.ExportLogsServiceResponse), Grpc.Status.ok)
+    catch e =>
+      IO.eprintln s!"heron: store failed: {e}"
+      return (ByteArray.empty, Grpc.Status.internal (toString e))
 
 def build : Grpc.Server :=
   Grpc.Server.empty
