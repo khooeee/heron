@@ -33,6 +33,39 @@ def format (nanos : Int) : String :=
     s!"{d / 100}.{(d % 100) / 10}{d % 10}s"
   else
     let s := n / 1_000_000_000
-    s!"{s / 60}m{s % 60}s"
+    let sec := s % 60
+    s!"{s / 60}m{if sec < 10 then "0" else ""}{sec}s"
+
+theorem parse_ms : parse "500ms" = some 500_000_000 := by native_decide
+
+theorem parse_seconds : parse "90s" = some 90_000_000_000 := by native_decide
+
+theorem parse_minutes : parse "15m" = some 900_000_000_000 := by native_decide
+
+theorem parse_hours : parse "1h" = some 3_600_000_000_000 := by native_decide
+
+theorem parse_days : parse "7d" = some 604_800_000_000_000 := by native_decide
+
+theorem parse_rejects_zero : parse "0s" = none := by native_decide
+
+theorem parse_rejects_bad_unit : parse "5x" = none := by native_decide
+
+theorem parse_rejects_no_digits : parse "ms" = none := by native_decide
+
+theorem parse_rejects_empty : parse "" = none := by native_decide
+
+theorem format_zero : format 0 = "0ns" := by decide
+
+theorem format_subsecond : format 999 = "999ns" := by decide
+
+theorem format_micros : format 50_000 = "50µs" := by decide
+
+theorem format_millis : format 205_200_000 = "205.2ms" := by decide
+
+theorem format_seconds : format 5_240_000_000 = "5.24s" := by decide
+
+theorem format_minutes : format 125_000_000_000 = "2m05s" := by decide
+
+theorem format_negative_is_absolute : format (-5) = "5ns" := by decide
 
 end Heron.Duration

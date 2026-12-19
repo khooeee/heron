@@ -140,4 +140,61 @@ def toJsonRow (s : StoredSpan) : String :=
     s!"\"resource\":{pairsToJson s.resource}"
   ] ++ "}"
 
+theorem toHex_bytes : toHex ⟨#[0xde, 0xad, 0xbe, 0xef]⟩ = "deadbeef" := by decide
+
+theorem toHex_empty : toHex ⟨#[]⟩ = "" := by decide
+
+theorem hexDigit_bounds :
+    hexDigit 0 = '0' ∧ hexDigit 9 = '9' ∧ hexDigit 10 = 'a' ∧ hexDigit 15 = 'f' := by
+  decide
+
+/-- `findAttr` either finds nothing (empty string) or returns the value of a
+    pair in the array whose key matches. -/
+theorem findAttr_spec (pairs : Array (String × String)) (key : String) :
+    findAttr pairs key = "" ∨
+      ∃ kv ∈ pairs, kv.1 = key ∧ findAttr pairs key = kv.2 := by
+  unfold findAttr
+  by_cases h : pairs.find? (·.1 == key) = none
+  · left
+    rw [h]
+    rfl
+  · right
+    obtain ⟨a, ha⟩ := Option.ne_none_iff_exists.mp h
+    have ha' := ha.symm
+    refine ⟨a, ?_, ?_, ?_⟩
+    · exact Array.mem_of_find?_eq_some ha'
+    · have hp := Array.find?_some ha'
+      exact (beq_iff_eq ..).mp hp
+    · simp [ha']
+
+/-- `escapeJson` escapes the characters that would break a JSON string. -/
+theorem escapeJson_quote : escapeJson "\"" = "\\\"" := by decide
+
+theorem escapeJson_backslash : escapeJson "\\" = "\\\\" := by decide
+
+theorem escapeJson_newline : escapeJson "\n" = "\\n" := by decide
+
+theorem escapeJson_tab : escapeJson "\t" = "\\t" := by decide
+
+theorem escapeJson_plain : escapeJson "plain" = "plain" := by decide
+
+theorem escapeJson_mixed : escapeJson "a\"b\\c\nd" = "a\\\"b\\\\c\\nd" := by decide
+
+theorem kindToString_server : kindToString .SPAN_KIND_SERVER = "server" := rfl
+
+theorem statusToString_error : statusToString .STATUS_CODE_ERROR = "error" := rfl
+
+/-- Span duration is `end - start` in nanoseconds. -/
+theorem flattenSpan_duration :
+    (flattenSpan #[] (
+      { trace_id := ⟨#[1]⟩, span_id := ⟨#[2]⟩,
+        start_time_unix_nano := 100, end_time_unix_nano := 250 }
+      : trace.v1.Span)).durationNs = 150 := by decide
+
+/-- Every span in the export produces exactly one stored row. -/
+theorem flatten_size (req : collector.trace.v1.ExportTraceServiceRequest) :
+    (flatten req).size = Array.sum (req.resource_spans.map fun rs =>
+      Array.sum (rs.scope_spans.map fun ss => ss.spans.size)) := by
+  simp [flatten]
+
 end Heron.Flatten

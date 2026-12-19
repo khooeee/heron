@@ -128,4 +128,72 @@ def logToJsonRow (l : StoredLog) : String :=
     s!"\"trace_id\":\"{l.traceId}\"", s!"\"span_id\":\"{l.spanId}\"",
     s!"\"attrs\":{pairsToJson l.attrs}", s!"\"resource\":{pairsToJson l.resource}"] ++ "}"
 
+theorem numValue_double : numValue (some (.as_double 2.5)) = 2.5 := rfl
+
+theorem numValue_int : (numValue (some (.as_int 7)) == (7 : Float)) = true := by native_decide
+
+theorem numValue_none : numValue none = 0 := rfl
+
+theorem severityNumber_unspecified :
+    severityNumber .SEVERITY_NUMBER_UNSPECIFIED = 0 := rfl
+
+theorem severityNumber_error : severityNumber .SEVERITY_NUMBER_ERROR = 17 := rfl
+
+theorem severityNumber_fatal4 : severityNumber .SEVERITY_NUMBER_FATAL4 = 24 := rfl
+
+theorem severityNumber_unknown : severityNumber (.«Unknown.Value» 99) = 99 := rfl
+
+theorem severityName_unspecified : severityName 0 = "UNSPECIFIED" := by decide
+
+theorem severityName_trace : severityName 2 = "TRACE" := by decide
+
+theorem severityName_debug : severityName 5 = "DEBUG" := by decide
+
+theorem severityName_info : severityName 9 = "INFO" := by decide
+
+theorem severityName_warn : severityName 13 = "WARN" := by decide
+
+theorem severityName_error : severityName 17 = "ERROR" := by decide
+
+theorem severityName_fatal : severityName 21 = "FATAL" := by decide
+
+theorem severityName_above_range : severityName 100 = "FATAL" := by decide
+
+/-- `severityName` always lands in one of the seven OTLP severity bands. -/
+theorem severityName_mem (n : Nat) :
+    severityName n = "UNSPECIFIED" ∨ severityName n = "TRACE" ∨
+    severityName n = "DEBUG" ∨ severityName n = "INFO" ∨
+    severityName n = "WARN" ∨ severityName n = "ERROR" ∨
+    severityName n = "FATAL" := by
+  by_cases h0 : n = 0
+  · simp [severityName, h0]
+  · by_cases h1 : n ≤ 4
+    · simp [severityName, h0, h1]
+    · by_cases h2 : n ≤ 8
+      · simp [severityName, h0, h1, h2]
+      · by_cases h3 : n ≤ 12
+        · simp [severityName, h0, h1, h2, h3]
+        · by_cases h4 : n ≤ 16
+          · simp [severityName, h0, h1, h2, h3, h4]
+          · by_cases h5 : n ≤ 20
+            · simp [severityName, h0, h1, h2, h3, h4, h5]
+            · have hlt : 20 < n := by omega
+              simp [severityName, h0, h1, h2, h3, h4, h5, hlt]
+
+/-- A log record with no timestamp falls back to `observed_time_unix_nano`. -/
+theorem flattenLog_ts_fallback :
+    (flattenLog #[] ({ time_unix_nano := 0, observed_time_unix_nano := 42 }
+      : logs.v1.LogRecord)).ts = 42 := by decide
+
+/-- A log record with a timestamp keeps it over the observed time. -/
+theorem flattenLog_ts_prefers_time :
+    (flattenLog #[] ({ time_unix_nano := 7, observed_time_unix_nano := 42 }
+      : logs.v1.LogRecord)).ts = 7 := by decide
+
+/-- Every exported log record produces exactly one stored row. -/
+theorem flattenLogs_size (req : collector.logs.v1.ExportLogsServiceRequest) :
+    (flattenLogs req).size = Array.sum (req.resource_logs.map fun rl =>
+      Array.sum (rl.scope_logs.map fun sl => sl.log_records.size)) := by
+  simp [flattenLogs]
+
 end Heron.Signals
