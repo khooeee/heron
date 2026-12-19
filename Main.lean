@@ -1,4 +1,5 @@
 import Heron.Server
+import Heron.Http
 import Heron.ClickHouse
 
 def isHex (s : String) : Bool :=
@@ -35,16 +36,31 @@ def listMetrics : IO Unit := do
   IO.print rows
 
 def usage : IO Unit :=
-  IO.println "usage: heron [serve [--port 4317]] | heron trace <trace-id> | heron traces | heron logs | heron metrics"
+  IO.println "usage: heron [serve [--port 4317] [--http-port 4318]] | heron trace <trace-id> | heron traces | heron logs | heron metrics"
+
+def serveArgs (args : List String) : IO Unit := do
+  let rec loop (grpcPort httpPort : UInt16) (rest : List String) : IO Unit := do
+    match rest with
+    | [] => do
+        Heron.ClickHouse.migrate
+        if httpPort != 0 then
+          let _ ← IO.asTask (Heron.Http.serve httpPort)
+        Heron.Server.serve grpcPort
+    | "--port" :: v :: more =>
+        match v.toNat? with
+        | some n => loop n.toUInt16 httpPort more
+        | none => usage
+    | "--http-port" :: v :: more =>
+        match v.toNat? with
+        | some n => loop grpcPort n.toUInt16 more
+        | none => usage
+    | _ :: more => loop grpcPort httpPort more
+  loop 4317 4318 args
 
 def main (args : List String) : IO Unit := do
   match args with
-  | [] => Heron.Server.serve 4317
-  | ["serve"] => Heron.Server.serve 4317
-  | ["serve", "--port", p] =>
-      match p.toNat? with
-      | some n => Heron.Server.serve n.toUInt16
-      | none => usage
+  | [] => serveArgs []
+  | "serve" :: rest => serveArgs rest
   | ["trace", id] => showTrace id
   | ["traces"] => listTraces
   | ["logs"] => listLogs
