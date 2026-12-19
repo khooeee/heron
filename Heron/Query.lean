@@ -293,4 +293,73 @@ def sqlCmd (args : List String) : IO Unit := do
   | none => IO.eprintln "heron: query needs --sql"; IO.Process.exit 2
   | some sql => run sql []
 
+/-- `--limit` clamped to 1..=10000, like the Rust CLI. -/
+def limitClamped (o : Opts) (fallback : Nat) : String :=
+  let n := match opt o "limit" with
+    | some s => s.toNat?.getD fallback
+    | none => fallback
+  toString (min 10000 (max 1 n))
+
+/-- `col` rendered with exactly `decimals` fractional digits, like Rust's `{:.N}` formatting.
+    ClickHouse has no fixed-precision float format, so scale to an integer and print the digits. -/
+def fixedSql (col : String) (decimals : Nat) : String :=
+  let scale := 10 ^ decimals
+  let i := s!"toInt64(round(abs({col}) * {scale}))"
+  let frac := String.intercalate ", " ((List.range decimals).reverse.map fun k =>
+    s!"toString(intDiv({i}, {10 ^ k}) % 10)")
+  s!"concat(if({col} < 0, '-', ''), toString(intDiv({i}, {scale})), '.', {frac})"
+
+/-- ClickHouse expression rendering `col` as the Rust CLI's `human_bytes`: binary units, one decimal. -/
+def humanBytesSql (col : String) : String :=
+  let v := s!"abs({col})"
+  s!"multiIf({v} >= 1099511627776, concat({fixedSql s!"{v} / 1099511627776" 1}, 'TiB'), " ++
+    s!"{v} >= 1073741824, concat({fixedSql s!"{v} / 1073741824" 1}, 'GiB'), " ++
+    s!"{v} >= 1048576, concat({fixedSql s!"{v} / 1048576" 1}, 'MiB'), " ++
+    s!"{v} >= 1024, concat({fixedSql s!"{v} / 1024" 1}, 'KiB'), " ++
+    s!"concat({fixedSql v 1}, 'B'))"
+
+/-- ClickHouse expression rendering `col` like the Rust CLI's `format_value`:
+    human bytes for `By` units, a percent for `utilization` metrics, else four decimals plus the unit. -/
+def histValueSql (col : String) : String :=
+  s!"if(isNaN({col}) OR isInfinite({col}), toString({col}), " ++
+    s!"multiIf(unit = 'By', {humanBytesSql col}, " ++
+    s!"position(metric, 'utilization') > 0, concat({fixedSql s!"({col} * 100)" 1}, '%'), " ++
+    s!"concat({fixedSql col 4}, unit)))"
+
+/-- Summarize each host metric series over `--since`, like Rust's `history`. -/
+def historyCmd (args : List String) : IO Unit := do
+  let o ← match parseArgs [] args with
+    | .ok o => pure o
+    | .error e => IO.eprintln s!"heron: {e}"; IO.Process.exit 2
+  let since ← match sinceNs o "1h" with
+    | .ok v => pure v
+    | .error e => IO.eprintln s!"heron: {e}"; IO.Process.exit 2
+  let sql := "SELECT host, metric, attrs, count() AS samples, " ++
+    histValueSql "min(value)" ++ " AS min_v, " ++
+    histValueSql "avg(value)" ++ " AS avg_v, " ++
+    histValueSql "argMax(value, ts)" ++ " AS last_v, " ++
+    "formatDateTime(toDateTime64(max(ts), 9, 'UTC'), '%Y-%m-%dT%H:%i:%SZ') AS last_at " ++
+    "FROM metrics WHERE ts >= now64(9) - toIntervalNanosecond({since_ns:Int64}) " ++
+    "AND ({host:String} = '' OR host = {host:String}) " ++
+    "GROUP BY host, metric, kind, unit, attrs " ++
+    "ORDER BY host, metric, kind, attrs LIMIT " ++ limitClamped o 100 ++ " FORMAT TabSeparated"
+  let out ← Heron.ClickHouse.query sql [("since_ns", since), ("host", opt o "host" |>.getD "")]
+  if out.trim.isEmpty then
+    IO.println "(no rows)"
+  else
+    IO.println (padR "HOST" 16 ++ "  " ++ padR "METRIC" 28 ++ "  " ++ padR "ATTRS" 12 ++
+      "  " ++ padL "SAMPLES" 8 ++ "  " ++ padL "MIN" 12 ++ "  " ++ padL "AVG" 12 ++
+      "  " ++ padL "LAST" 12 ++ "  LAST AT")
+    for line in out.splitOn "\n" do
+      if !line.isEmpty then
+        let f := fields line
+        if f.length ≥ 8 then
+          IO.println (padR (clip (strAt f 0) 16) 16 ++ "  " ++
+            padR (clip (strAt f 1) 28) 28 ++ "  " ++
+            padR (clip (strAt f 2) 12) 12 ++ "  " ++
+            padL (strAt f 3) 8 ++ "  " ++ padL (strAt f 4) 12 ++ "  " ++
+            padL (strAt f 5) 12 ++ "  " ++ padL (strAt f 6) 12 ++ "  " ++ (strAt f 7))
+        else
+          IO.println line
+
 end Heron.Query
