@@ -4,13 +4,14 @@ import Heron.Protocol
 import Heron.Flatten
 import Heron.Signals
 import Heron.ClickHouse
+import Heron.Auth
 
 open Std Http Async opentelemetry.proto
 
 namespace Heron.Http
 
-/-- Largest OTLP/HTTP request body accepted, in bytes. -/
-def maxBodyBytes : UInt64 := 32 * 1024 * 1024
+/-- Largest OTLP/HTTP request body accepted, matching the Rust server's 8 MiB cap. -/
+def maxBodyBytes : UInt64 := 8 * 1024 * 1024
 
 def isJson (req : Request Body.Stream) : Bool :=
   match req.line.headers.get? Header.Name.contentType with
@@ -81,12 +82,15 @@ def success (json : Bool) : ContextAsync (Response Body.Any) := do
           |>.fromBytes bytes
     | .error _ => Response.ok |>.text ""
 
-def handle (req : Request Body.Stream) : ContextAsync (Response Body.Any) := do
+def handle (token : Option String) (req : Request Body.Stream) : ContextAsync (Response Body.Any) := do
   let path := toString req.line.uri.path
   if !(path == "/v1/traces" || path == "/v1/metrics" || path == "/v1/logs") then
     Response.notFound |>.text "not found"
   else if req.line.method != .post then
     Response.withStatus .methodNotAllowed |>.text "method not allowed"
+  else if !Heron.Auth.authorize token
+      (req.line.headers.get? Header.Name.authorization |>.map toString) then
+    Response.unauthorized |>.text "unauthorized"
   else
     let json := isJson req
     try
@@ -102,12 +106,13 @@ def handle (req : Request Body.Stream) : ContextAsync (Response Body.Any) := do
     catch _ =>
       Response.badRequest |>.text "request body too large or unreadable"
 
-/-- Start the OTLP/HTTP server on `port` (HTTP/1.1, POST /v1/{traces,metrics,logs}). -/
-def serve (port : UInt16) : IO Unit := do
+/-- Start the OTLP/HTTP server on `port` (HTTP/1.1, POST /v1/{traces,metrics,logs}).
+    Plaintext only: terminate TLS at a proxy when serving beyond loopback. -/
+def serve (port : UInt16) (token : Option String) : IO Unit := do
   IO.println s!"heron: listening for OTLP/HTTP on 127.0.0.1:{port}"
   Async.block do
     let addr : Net.SocketAddress := .v4 ⟨.ofParts 127 0 0 1, port⟩
-    let server ← Server.serve addr (Std.Http.Server.Handler.ofFn handle)
+    let server ← Server.serve addr (Std.Http.Server.Handler.ofFn (handle token))
     server.waitShutdown
 
 end Heron.Http

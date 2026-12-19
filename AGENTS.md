@@ -2,15 +2,15 @@
 
 One server binary. It receives OpenTelemetry metrics, traces, and logs, stores them in ClickHouse, and shows host history, requests, and logs from the terminal.
 
-A Lean rewrite is under way alongside the Rust binary. The Lean binary receives traces, metrics, and logs over OTLP/gRPC (`:4317`) and OTLP/HTTP (`:4318`, protobuf and JSON), stores them in ClickHouse, and answers `heron trace`, `traces`, `metrics`, `logs`, `slow`, and `query` with `--service`/`--since`/`--limit`-style filters. The Rust binary remains the full-featured one until the Lean binary catches up.
+A Lean rewrite is under way alongside the Rust binary. The Lean binary receives traces, metrics, and logs over OTLP/gRPC (`:4317`, plaintext or TLS) and OTLP/HTTP (`:4318`, protobuf and JSON), stores them in ClickHouse, and answers `heron trace`, `traces`, `metrics`, `logs`, `slow`, and `query` with `--service`/`--since`/`--limit`-style filters. Both ingest ports accept an optional bearer token (`--token` or `HERON_TOKEN`) and cap request bodies at 8 MiB; retention is configurable (`--retention` or `HERON_RETENTION`, e.g. `7d`). The Rust binary remains the full-featured one until the Lean binary catches up.
 
 ## Lean code map
 
 - `Heron/Protocol.lean`: OTLP wire types generated from the official schemas in `proto/` with Lean-zh/protobuf.
 - `Heron/Flatten.lean`: pure flattening of a trace export into stored spans, plus timestamp and JSON-row formatting. This is the part formal proofs will target first.
 - `Heron/Signals.lean`: pure flattening of metric and log exports into stored rows (gauges, sums, histograms, exponential histograms, summaries; severity mapping), plus their JSON-row formatting.
-- `Heron/ClickHouse.lean`: ClickHouse over HTTP via `curl`. Creates the `spans`, `metrics`, and `logs` tables and inserts `JSONEachRow`. Set `HERON_CLICKHOUSE_URL` and `HERON_CLICKHOUSE_DB` to override the defaults.
-- `Heron/Server.lean`: gRPC services on `lean-grpc`. `Heron/Http.lean`: OTLP/HTTP server on `Std.Http` (HTTP/1.1) with protobuf and JSON bodies, 32 MiB body cap. `Heron/Query.lean`: CLI queries with flag parsing and formatted output; `Heron/Duration.lean`: `15m`-style durations. `Main.lean` dispatches `serve` (both listeners; `--port`/`--http-port`, `--http-port 0` disables HTTP) and the query commands.
+- `Heron/ClickHouse.lean`: ClickHouse over HTTP via `curl`. Creates the `spans`, `metrics`, and `logs` tables and inserts `JSONEachRow`; `migrate` takes the retention in seconds and rewrites each table's TTL. Set `HERON_CLICKHOUSE_URL` and `HERON_CLICKHOUSE_DB` to override the defaults.
+- `Heron/Auth.lean`: bearer-token check shared by both ingest paths. `Heron/Server.lean`: gRPC services on `lean-grpc` with per-RPC metadata auth, an 8 MiB message cap, and TLS via `--tls-cert`/`--tls-key`. `Heron/Http.lean`: OTLP/HTTP server on `Std.Http` (HTTP/1.1, plaintext only — terminate TLS at a proxy) with protobuf and JSON bodies and an 8 MiB body cap. `Heron/Query.lean`: CLI queries with flag parsing and formatted output; `Heron/Duration.lean`: `15m`-style durations. `Main.lean` dispatches `serve` (both listeners; `--port`/`--http-port`/`--token`/`--tls-cert`/`--tls-key`/`--retention`, `HERON_TOKEN`/`HERON_RETENTION` env, `--http-port 0` disables HTTP) and the query commands.
 - `Test/Main.lean`: pure tests for flattening, run with `lake build heron-test && ./.lake/build/bin/heron-test`.
 
 ## Rust code map

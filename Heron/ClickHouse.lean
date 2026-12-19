@@ -51,7 +51,11 @@ def exec (sql : String) : IO Unit := do
 def query (sql : String) (params : List (String × String) := []) : IO String :=
   request sql none params
 
-def spansSchema : String :=
+/-- TTL clause shared by all telemetry tables: keep `secs` seconds of data. -/
+def ttlClause (secs : Nat) : String :=
+  s!"TTL toDateTime(ts) + INTERVAL {secs} SECOND SETTINGS ttl_only_drop_parts = 1"
+
+def spansSchema (secs : Nat) : String :=
   "CREATE TABLE IF NOT EXISTS spans (" ++
   "ts DateTime64(9, 'UTC') CODEC(Delta, ZSTD), " ++
   "trace_id String CODEC(ZSTD), span_id String CODEC(ZSTD), parent_span_id String CODEC(ZSTD), " ++
@@ -62,18 +66,18 @@ def spansSchema : String :=
   "resource Map(LowCardinality(String), String) CODEC(ZSTD), " ++
   "INDEX trace_id_bloom trace_id TYPE bloom_filter(0.001) GRANULARITY 1) " ++
   "ENGINE = MergeTree PARTITION BY toDate(ts) ORDER BY (service, name, ts) " ++
-  "TTL toDateTime(ts) + INTERVAL 7 DAY SETTINGS ttl_only_drop_parts = 1"
+  ttlClause secs
 
-def metricsSchema : String :=
+def metricsSchema (secs : Nat) : String :=
   "CREATE TABLE IF NOT EXISTS metrics (" ++
   "ts DateTime64(9, 'UTC') CODEC(DoubleDelta, ZSTD), " ++
   "host LowCardinality(String), service LowCardinality(String), " ++
   "metric LowCardinality(String), kind LowCardinality(String), unit LowCardinality(String), " ++
   "attrs Map(LowCardinality(String), String) CODEC(ZSTD), value Float64 CODEC(Gorilla, ZSTD)) " ++
   "ENGINE = MergeTree PARTITION BY toDate(ts) ORDER BY (host, metric, ts) " ++
-  "TTL toDateTime(ts) + INTERVAL 7 DAY SETTINGS ttl_only_drop_parts = 1"
+  ttlClause secs
 
-def logsSchema : String :=
+def logsSchema (secs : Nat) : String :=
   "CREATE TABLE IF NOT EXISTS logs (" ++
   "ts DateTime64(9, 'UTC') CODEC(Delta, ZSTD), service LowCardinality(String), " ++
   "host LowCardinality(String), severity LowCardinality(String), severity_number UInt8, " ++
@@ -82,9 +86,11 @@ def logsSchema : String :=
   "resource Map(LowCardinality(String), String) CODEC(ZSTD), " ++
   "INDEX trace_id_bloom trace_id TYPE bloom_filter(0.001) GRANULARITY 1) " ++
   "ENGINE = MergeTree PARTITION BY toDate(ts) ORDER BY (service, ts) " ++
-  "TTL toDateTime(ts) + INTERVAL 7 DAY SETTINGS ttl_only_drop_parts = 1"
+  ttlClause secs
 
-def migrate : IO Unit := do
+/-- Create the database and tables if missing, then apply `retentionSecs` as the
+    TTL even on tables that already existed with a different retention. -/
+def migrate (retentionSecs : Nat) : IO Unit := do
   let db ← database
   -- Database creation cannot run inside the database itself.
   let url ← baseUrl
@@ -93,9 +99,11 @@ def migrate : IO Unit := do
       s!"CREATE DATABASE IF NOT EXISTS {db}"] }
   if out.exitCode != 0 then
     throw (IO.userError s!"ClickHouse migrate failed: {out.stderr.trim} {out.stdout.trim}")
-  exec spansSchema
-  exec metricsSchema
-  exec logsSchema
+  exec (spansSchema retentionSecs)
+  exec (metricsSchema retentionSecs)
+  exec (logsSchema retentionSecs)
+  for table in ["spans", "metrics", "logs"] do
+    exec s!"ALTER TABLE {table} MODIFY TTL toDateTime(ts) + INTERVAL {retentionSecs} SECOND"
 
 def insertSpans (spans : Array Heron.Flatten.StoredSpan) : IO Unit := do
   if spans.isEmpty then return
