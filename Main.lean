@@ -2,10 +2,11 @@ import Heron.Server
 import Heron.Http
 import Heron.ClickHouse
 import Heron.Query
+import Heron.Mcp
 import Heron.Duration
 
 def usage : IO Unit :=
-  IO.println "usage: heron serve [--port 4317] [--http-port 4318] [--token T] [--tls-cert F --tls-key F] [--retention D] | heron trace <trace-id> | heron traces [--service S] [--errors] [--min-duration D] [--since D] [--limit N] | heron logs [--service S] [--severity S] [--grep S] [--trace ID] [--since D] [--limit N] | heron metrics [--service S] [--metric M] [--kind K] [--since D] [--limit N] | heron history [--host H] [--since D] [--limit N] | heron slow [--service S] [--since D] [--limit N] | heron query --sql \"...\""
+  IO.println "usage: heron serve [--port 4317] [--http-port 4318] [--token T] [--tls-cert F --tls-key F] [--retention D] | heron trace <trace-id> | heron traces [--service S] [--errors] [--min-duration D] [--since D] [--limit N] | heron logs [--service S] [--severity S] [--grep S] [--trace ID] [--since D] [--limit N] | heron metrics [--service S] [--metric M] [--kind K] [--since D] [--limit N] | heron history [--host H] [--since D] [--limit N] | heron slow [--service S] [--since D] [--limit N] | heron query --sql \"...\" | heron mcp"
 
 /-- Raw `serve` flag values; env vars are applied after parsing. -/
 structure ServeOpts where
@@ -97,4 +98,5 @@ def main (args : List String) : IO Unit := do
   | "slow" :: rest => Heron.Query.slow rest
   | "history" :: rest => Heron.Query.historyCmd rest
   | "query" :: rest => Heron.Query.sqlCmd rest
+  | "mcp" :: _ => Heron.Mcp.serve
   | _ => usage
