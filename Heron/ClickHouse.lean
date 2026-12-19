@@ -10,16 +10,34 @@ def baseUrl : IO String :=
 def database : IO String :=
   return (← IO.getEnv "HERON_CLICKHOUSE_DB").getD "heron"
 
+def hexChar (n : Nat) : Char := "0123456789ABCDEF".toList[n]!
+
+/-- Percent-encode a string for use in a URL query. -/
+def urlEncode (s : String) : String :=
+  String.mk (s.toUTF8.data.toList.flatMap fun b =>
+    let n := b.toNat
+    if ('0' ≤ Char.ofNat n && Char.ofNat n ≤ '9')
+        || ('A' ≤ Char.ofNat n && Char.ofNat n ≤ 'Z')
+        || ('a' ≤ Char.ofNat n && Char.ofNat n ≤ 'z')
+        || n == 45 || n == 95 || n == 46 || n == 126 then
+      [Char.ofNat n]
+    else ['%', hexChar (n / 16), hexChar (n % 16)])
+
 /-- Run a statement or query through the ClickHouse HTTP API via `curl`.
-    The query is the request body; insert data, when present, follows it. -/
-def request (query : String) (body : Option String := none) : IO String := do
+    The query is the request body; insert data, when present, follows it.
+    `params` become `param_<name>` URL parameters usable as `{name:Type}` in the SQL. -/
+def request (query : String) (body : Option String := none)
+    (params : List (String × String) := []) : IO String := do
   let url ← baseUrl
   let db ← database
+  let paramStr := String.intercalate "&" (params.map fun (k, v) =>
+    s!"param_{urlEncode k}={urlEncode v}")
   let payload := match body with
     | some data => query ++ "\n" ++ data
     | none => query
   let args := #["-sS", "--fail-with-body", "-X", "POST",
-    s!"{url}/?database={db}&async_insert=1&wait_for_async_insert=1",
+    s!"{url}/?database={db}&async_insert=1&wait_for_async_insert=1" ++
+      (if paramStr.isEmpty then "" else "&" ++ paramStr),
     "--data-binary", payload]
   let out ← IO.Process.output { cmd := "curl", args }
   if out.exitCode != 0 then
@@ -30,7 +48,8 @@ def exec (sql : String) : IO Unit := do
   let _ ← request sql
   return ()
 
-def query (sql : String) : IO String := request sql
+def query (sql : String) (params : List (String × String) := []) : IO String :=
+  request sql none params
 
 def spansSchema : String :=
   "CREATE TABLE IF NOT EXISTS spans (" ++
