@@ -4,6 +4,12 @@ A Lean server for macOS and Linux. It receives OpenTelemetry metrics, traces, an
 
 Apps and the OpenTelemetry Collector send OTLP over gRPC (`:4317`) and HTTP (`:4318`, protobuf and JSON). Heron does not install an agent of its own. Metrics keep gauges, sums, histograms, and summaries; spans keep timing, status, and attributes but not events or links.
 
+Three binaries share the `Heron` library and the same ClickHouse settings:
+
+- `heron-ingest` receives OTLP and writes to ClickHouse.
+- `heron` queries ClickHouse from the terminal.
+- `heron-mcp` exposes read-only tools over MCP stdio.
+
 ## Build and run
 
 Heron needs a ClickHouse server. On a Mac:
@@ -23,8 +29,8 @@ make dev   # starts ClickHouse if needed, builds, and serves
 `make dev` leaves an already-running ClickHouse alone, uses `~/clickhouse` for data, and stops the ClickHouse it started on exit. Extra flags go through `ARGS`, e.g. `make dev ARGS="--token secret"`. To run the steps by hand instead:
 
 ```sh
-lake build heron
-./.lake/build/bin/heron serve
+lake build
+./.lake/build/bin/heron-ingest
 ```
 
 The build needs OpenSSL for the gRPC server and a version of `protoc` that supports `--retain_options`. CI uses `protoc` 35.0. Put it on `PATH` or set `PROTOC` to its path. Set `LIBRARY_PATH` to the OpenSSL libdir if the linker cannot find it.
@@ -32,12 +38,12 @@ The build needs OpenSSL for the gRPC server and a version of `protoc` that suppo
 HTTP listens on `127.0.0.1:4318` and gRPC on `127.0.0.1:4317`. Loopback does not require a token. Any deployment you expose should set one: `--token` (or `HERON_TOKEN`) enables bearer auth on both ports. Request bodies and gRPC messages cap at 8 MiB. gRPC can serve TLS with `--tls-cert` / `--tls-key`; OTLP/HTTP stays plaintext, so terminate TLS at a proxy for remote clients.
 
 ```sh
-HERON_TOKEN=replace-me ./.lake/build/bin/heron serve \
+HERON_TOKEN=replace-me ./.lake/build/bin/heron-ingest \
   --tls-cert cert.pem \
   --tls-key key.pem
 ```
 
-Retention defaults to 7 days and applies to all telemetry tables. Change it with `--retention` or `HERON_RETENTION`, for example `30d`; `serve` rewrites existing table TTLs to match.
+Retention defaults to 7 days and applies to all telemetry tables. Change it with `--retention` or `HERON_RETENTION`, for example `30d`; `heron-ingest` rewrites existing table TTLs to match.
 
 ClickHouse defaults to `http://127.0.0.1:8123`, database `heron`. Change them with `HERON_CLICKHOUSE_URL` and `HERON_CLICKHOUSE_DB`.
 
@@ -73,11 +79,11 @@ telemetrygen logs --otlp-insecure --otlp-endpoint 127.0.0.1:4317 --logs 5 --body
 
 ## Inspect agent turns from Codex
 
-`heron mcp` exposes read-only tools over stdio using the same ClickHouse settings as the CLI. From a Heron checkout, build the binary and register it with Codex.
+`heron-mcp` exposes read-only tools over stdio using the same ClickHouse settings as the CLI. From a Heron checkout, build the binaries and register it with Codex.
 
 ```sh
-lake build heron
-codex mcp add heron -- "$PWD/.lake/build/bin/heron" mcp
+lake build
+codex mcp add heron -- "$PWD/.lake/build/bin/heron-mcp"
 ```
 
 Start a new Codex session and ask, “Which tool call took the longest in my last completed Birdsong turn? Include the trace ID.”

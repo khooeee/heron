@@ -1,8 +1,9 @@
 import Heron.ClickHouse
 import Heron.Duration
 import Heron.Flatten
+import Heron.Text
 
-namespace Heron.Query
+namespace Cli.Query
 
 /-- Parsed CLI flags: `--name value`, `--name=value`, bare `--flag`, and positionals. -/
 structure Opts where
@@ -105,9 +106,6 @@ def clock (ns : String) : String :=
       ((s.drop 5).take 14).toString ++ "." ++ ((s.drop 20).take 3).toString
   | none => ns
 
-def clip (s : String) (w : Nat) : String :=
-  if s.length ≤ w then s else ((s.take (w - 1)).toString) ++ "…"
-
 def padL (s : String) (w : Nat) : String :=
   String.ofList (List.replicate (w - min w s.length) ' ') ++ s
 
@@ -153,17 +151,14 @@ def traces (args : List String) : IO Unit := do
         IO.println (padR (clock (strAt f 1)) 18 ++ "  " ++
           padL (Heron.Duration.format (intAt f 2)) 9 ++
           "  " ++ padL (strAt f 5) 5 ++ "  " ++ padL errsStr 3 ++ "  " ++
-          padR (clip (strAt f 3) 16) 16 ++ "  " ++
-          padR (clip (strAt f 4) 32) 32 ++ "  " ++ (strAt f 0))
+          padR (Heron.Text.clip (strAt f 3) 16) 16 ++ "  " ++
+          padR (Heron.Text.clip (strAt f 4) 32) 32 ++ "  " ++ (strAt f 0))
       else
         IO.println line
     IO.println ""
 
-def isHex (s : String) : Bool :=
-  !s.isEmpty && s.toList.all fun c => c.isDigit || ('a' ≤ c && c ≤ 'f') || ('A' ≤ c && c ≤ 'F')
-
 def showTrace (traceId : String) : IO Unit := do
-  if !isHex traceId then
+  if !Heron.Text.isHex traceId then
     IO.eprintln "heron: trace id must be hex"
     IO.Process.exit 2
   let rows ← Heron.ClickHouse.query
@@ -209,7 +204,7 @@ def showTrace (traceId : String) : IO Unit := do
       let indent := String.ofList (List.replicate (depthOf line * 2) ' ')
       IO.println (padL (Heron.Duration.format (Int.ofNat (start - minStart))) 10 ++ "  " ++
         padL (Heron.Duration.format dur) 9 ++ "  " ++
-        padR (clip (strAt f 2) 16) 16 ++ "  " ++ indent ++ name ++
+        padR (Heron.Text.clip (strAt f 2) 16) 16 ++ "  " ++ indent ++ name ++
         (if strAt f 8 == "error" then "  ERROR" else ""))
     if !logs.trimAscii.isEmpty then
       IO.println ""
@@ -354,12 +349,12 @@ def historyCmd (args : List String) : IO Unit := do
       if !line.isEmpty then
         let f := fields line
         if f.length ≥ 8 then
-          IO.println (padR (clip (strAt f 0) 16) 16 ++ "  " ++
-            padR (clip (strAt f 1) 28) 28 ++ "  " ++
-            padR (clip (strAt f 2) 12) 12 ++ "  " ++
+          IO.println (padR (Heron.Text.clip (strAt f 0) 16) 16 ++ "  " ++
+            padR (Heron.Text.clip (strAt f 1) 28) 28 ++ "  " ++
+            padR (Heron.Text.clip (strAt f 2) 12) 12 ++ "  " ++
             padL (strAt f 3) 8 ++ "  " ++ padL (strAt f 4) 12 ++ "  " ++
             padL (strAt f 5) 12 ++ "  " ++ padL (strAt f 6) 12 ++ "  " ++ (strAt f 7))
         else
           IO.println line
 
-end Heron.Query
+end Cli.Query

@@ -1,12 +1,12 @@
 import Heron.Server
 import Heron.Http
 import Heron.ClickHouse
-import Heron.Query
-import Heron.Mcp
 import Heron.Duration
 
+namespace Heron.Serve
+
 def usage : IO Unit :=
-  IO.println "usage: heron serve [--port 4317] [--http-port 4318] [--token T] [--tls-cert F --tls-key F] [--retention D] | heron trace <trace-id> | heron traces [--service S] [--errors] [--min-duration D] [--since D] [--limit N] | heron logs [--service S] [--severity S] [--grep S] [--trace ID] [--since D] [--limit N] | heron metrics [--service S] [--metric M] [--kind K] [--since D] [--limit N] | heron history [--host H] [--since D] [--limit N] | heron slow [--service S] [--since D] [--limit N] | heron query --sql \"...\" | heron mcp"
+  IO.println "usage: heron-ingest [--port 4317] [--http-port 4318] [--token T] [--tls-cert F --tls-key F] [--retention D]"
 
 /-- Raw `serve` flag values; env vars are applied after parsing. -/
 structure ServeOpts where
@@ -18,7 +18,7 @@ structure ServeOpts where
   retention : Option String := none
 
 def fail (msg : String) : IO α := do
-  IO.eprintln s!"heron: {msg}"
+  IO.eprintln s!"heron-ingest: {msg}"
   IO.Process.exit 1
 
 def portArg (v : String) : IO UInt16 :=
@@ -26,7 +26,7 @@ def portArg (v : String) : IO UInt16 :=
   | some n => return n.toUInt16
   | none => fail s!"invalid port: {v}"
 
-/-- Parse `serve` flags. Unknown or incomplete flags are a usage error. -/
+/-- Parse serve flags. Unknown or incomplete flags are a usage error. -/
 def parseServe (args : List String) : IO ServeOpts := do
   let rec loop (opts : ServeOpts) (rest : List String) : IO ServeOpts := do
     match rest with
@@ -76,6 +76,7 @@ def serveConfig (opts : ServeOpts) : IO (Option String × Option (System.FilePat
     | none => fail s!"invalid retention: {retentionText}"
   return (opts.token, tls, secs)
 
+/-- Migrate the schema, then serve gRPC and (unless `--http-port 0`) OTLP/HTTP. -/
 def serveArgs (args : List String) : IO Unit := do
   let opts ← parseServe args
   let (token, tls, retentionSecs) ← serveConfig opts
@@ -84,19 +85,4 @@ def serveArgs (args : List String) : IO Unit := do
     let _ ← IO.asTask (Heron.Http.serve opts.httpPort token)
   Heron.Server.serve opts.grpcPort token tls
 
-def main (args : List String) : IO Unit := do
-  match args with
-  | [] => serveArgs []
-  | "serve" :: rest => serveArgs rest
-  | "trace" :: rest =>
-      match rest with
-      | [id] => Heron.Query.showTrace id
-      | _ => usage
-  | "traces" :: rest => Heron.Query.traces rest
-  | "logs" :: rest => Heron.Query.logsCmd rest
-  | "metrics" :: rest => Heron.Query.metricsCmd rest
-  | "slow" :: rest => Heron.Query.slow rest
-  | "history" :: rest => Heron.Query.historyCmd rest
-  | "query" :: rest => Heron.Query.sqlCmd rest
-  | "mcp" :: _ => Heron.Mcp.serve
-  | _ => usage
+end Heron.Serve

@@ -1,9 +1,9 @@
 import Lean.Data.Json
 import Heron.Json
 import Heron.Compare
-import Heron.Query
+import Heron.Text
 
-namespace Heron.Mcp
+namespace Mcp
 
 open Lean
 open Heron.Json
@@ -28,7 +28,7 @@ def toolOk (structured : Json) : Json :=
 
 def clipField (row : Json) (k : String) (w : Nat) : Json :=
   match fieldD row k with
-  | Json.str s => Json.str (Heron.Query.clip s w)
+  | Json.str s => Json.str (Heron.Text.clip s w)
   | other => other
 
 /-! ### list_turns -/
@@ -104,7 +104,7 @@ def logJson (row : Json) : Json :=
 /-- Trace IDs are 16 bytes, written as 32 hex characters. -/
 def validTraceId (raw : String) : Option String :=
   let id := (raw.trimAscii).toString.toLower
-  if id.length == 32 && Heron.Query.isHex id then some id else none
+  if id.length == 32 && Heron.Text.isHex id then some id else none
 
 def getTrace (args : Json) : IO Json := do
   let id ← match validTraceId (optStr args "trace_id" |>.getD "") with
@@ -260,4 +260,4 @@ def serve : IO Unit := do
   let stdout ← IO.getStdout
   serveLoop stdin stdout
 
-end Heron.Mcp
+end Mcp
