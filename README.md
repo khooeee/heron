@@ -27,7 +27,7 @@ lake build heron
 ./.lake/build/bin/heron serve
 ```
 
-The build needs `protoc` on `PATH` (or `PROTOC` pointing at one) and OpenSSL for the gRPC server. Set `LIBRARY_PATH` to the OpenSSL libdir if the linker cannot find it.
+The build needs OpenSSL for the gRPC server and a version of `protoc` that supports `--retain_options`. CI uses `protoc` 35.0. Put it on `PATH` or set `PROTOC` to its path. Set `LIBRARY_PATH` to the OpenSSL libdir if the linker cannot find it.
 
 HTTP listens on `127.0.0.1:4318` and gRPC on `127.0.0.1:4317`. Loopback does not require a token. Any deployment you expose should set one: `--token` (or `HERON_TOKEN`) enables bearer auth on both ports. Request bodies and gRPC messages cap at 8 MiB. gRPC can serve TLS with `--tls-cert` / `--tls-key`; OTLP/HTTP stays plaintext, so terminate TLS at a proxy for remote clients.
 
@@ -95,5 +95,3 @@ Try asking, “Did slower Birdsong turns coincide with higher CPU or memory usag
 Each OTLP export is flattened to JSON rows and inserted with `async_insert`, so ClickHouse groups small exports from many machines into larger parts. Writes are acknowledged after ClickHouse confirms the insert; if ClickHouse is down, ingest returns HTTP 503 or gRPC `UNAVAILABLE` and the Collector retries.
 
 Each signal has a MergeTree table partitioned by day. `metrics` is sorted by host, metric, and time. `spans` is sorted by service, operation, and time. `logs` is sorted by service and time. `spans` and `logs` have a bloom filter on `trace_id`, so opening one trace skips most of the data. Rows older than the retention window are dropped a day at a time.
-
-Release tags `v*` publish binaries for Apple Silicon, Linux x86-64, and Linux ARM64.
