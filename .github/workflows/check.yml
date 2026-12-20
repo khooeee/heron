@@ -10,7 +10,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y protobuf-compiler libssl-dev pkg-config
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libssl-dev pkg-config
+          echo "LIBRARY_PATH=$(pkg-config --variable=libdir openssl)" >> "$GITHUB_ENV"
+      - name: Install protoc with --retain_options support
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --fail --location --retry 3 -o protoc.zip \
+            https://github.com/protocolbuffers/protobuf/releases/download/v35.0/protoc-35.0-linux-x86_64.zip
+          echo "a45cda0989c17dd950db55f6fbe1e5814c50fda08e87aa422980ac1f89dddbbc  protoc.zip" | sha256sum --check
+          unzip -q protoc.zip -d protoc
+          echo "$PWD/protoc/bin" >> "$GITHUB_PATH"
       - uses: leanprover/lean-action@v1
       - run: lake build heron heron-test
       - run: ./.lake/build/bin/heron-test

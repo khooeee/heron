@@ -27,7 +27,7 @@ lake build heron
 ./.lake/build/bin/heron serve
 ```
 
-The build needs `protoc` on `PATH` (or `PROTOC` pointing at one) and OpenSSL for the gRPC server. Set `LIBRARY_PATH` to the OpenSSL libdir if the linker cannot find it.
+The build needs OpenSSL for the gRPC server and a version of `protoc` that supports `--retain_options`. CI uses `protoc` 35.0. Put it on `PATH` or set `PROTOC` to its path. Set `LIBRARY_PATH` to the OpenSSL libdir if the linker cannot find it.
 
 HTTP listens on `127.0.0.1:4318` and gRPC on `127.0.0.1:4317`. Loopback does not require a token. Any deployment you expose should set one: `--token` (or `HERON_TOKEN`) enables bearer auth on both ports. Request bodies and gRPC messages cap at 8 MiB. gRPC can serve TLS with `--tls-cert` / `--tls-key`; OTLP/HTTP stays plaintext, so terminate TLS at a proxy for remote clients.
 
