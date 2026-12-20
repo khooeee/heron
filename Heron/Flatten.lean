@@ -25,7 +25,7 @@ def hexDigit (n : Nat) : Char :=
   "0123456789abcdef".toList[n]?.getD '0'
 
 def toHex (bytes : ByteArray) : String :=
-  String.mk (bytes.data.toList.flatMap fun b =>
+  String.ofList (bytes.data.toList.flatMap fun b =>
     [hexDigit (b.toNat / 16), hexDigit (b.toNat % 16)])
 
 partial def anyValueToString : common.v1.AnyValue → String
@@ -104,12 +104,12 @@ def formatTs (nanos : UInt64) : String :=
   let year := if m <= 2 then y + 1 else y
   let pad (n : Int) (w : Nat) : String :=
     let s := toString n.natAbs
-    String.mk (List.replicate (w - s.length) '0') ++ s
+    String.ofList (List.replicate (w - s.length) '0') ++ s
   let fracStr := pad (frac : Int) 9
   s!"{pad year 4}-{pad m 2}-{pad d 2} {pad (daySecs / 3600 : Nat) 2}:{pad ((daySecs / 60) % 60 : Nat) 2}:{pad (daySecs % 60 : Nat) 2}.{fracStr}"
 
 def escapeJson (s : String) : String :=
-  String.mk (s.toList.flatMap fun c =>
+  String.ofList (s.toList.flatMap fun c =>
     match c with
     | '"' => ['\\', '"']
     | '\\' => ['\\', '\\']

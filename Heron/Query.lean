@@ -95,7 +95,7 @@ def severityMin (o : Opts) : Except String String := do
 /-- Run a TabSeparated query, printing `(no rows)` when empty. -/
 def run (sql : String) (params : List (String × String)) : IO Unit := do
   let out ← Heron.ClickHouse.query sql params
-  if out.trim.isEmpty then IO.println "(no rows)" else IO.print out
+  if out.trimAscii.isEmpty then IO.println "(no rows)" else IO.print out
 
 /-- `MM-DD HH:MM:SS.mmm` clock from a nanosecond string, like the Rust CLI's `clock`. -/
 def clock (ns : String) : String :=
@@ -109,10 +109,10 @@ def clip (s : String) (w : Nat) : String :=
   if s.length ≤ w then s else ((s.take (w - 1)).toString) ++ "…"
 
 def padL (s : String) (w : Nat) : String :=
-  String.mk (List.replicate (w - min w s.length) ' ') ++ s
+  String.ofList (List.replicate (w - min w s.length) ' ') ++ s
 
 def padR (s : String) (w : Nat) : String :=
-  s ++ String.mk (List.replicate (w - min w s.length) ' ')
+  s ++ String.ofList (List.replicate (w - min w s.length) ' ')
 
 
 def traces (args : List String) : IO Unit := do
@@ -140,7 +140,7 @@ def traces (args : List String) : IO Unit := do
   let params := [("since_ns", since), ("service", opt o "service" |>.getD ""),
     ("errors_only", if flag o "errors" then "1" else "0"), ("min_duration_ns", minDur)]
   let out ← Heron.ClickHouse.query sql params
-  if out.trim.isEmpty then
+  if out.trimAscii.isEmpty then
     IO.println "no traces"
   else
     IO.println (padR "START (UTC)" 18 ++ "  " ++ padL "DURATION" 9 ++ "  " ++
@@ -172,7 +172,7 @@ def showTrace (traceId : String) : IO Unit := do
   let logs ← Heron.ClickHouse.query
     "SELECT toUnixTimestamp64Nano(ts) AS ts_ns, service, severity, body, trace_id, span_id FROM logs WHERE trace_id = {trace:String} ORDER BY ts DESC LIMIT 10000 FORMAT TabSeparated"
     [("trace", traceId)]
-  if rows.trim.isEmpty && logs.trim.isEmpty then
+  if rows.trimAscii.isEmpty && logs.trimAscii.isEmpty then
     IO.println s!"no spans or log lines for trace {traceId}"
   else
     let spanLines := rows.splitOn "\n" |>.filter (!·.isEmpty)
@@ -206,12 +206,12 @@ def showTrace (traceId : String) : IO Unit := do
       let start := natAt f 5
       let dur := intAt f 6
       let name := strAt f 3
-      let indent := String.mk (List.replicate (depthOf line * 2) ' ')
+      let indent := String.ofList (List.replicate (depthOf line * 2) ' ')
       IO.println (padL (Heron.Duration.format (Int.ofNat (start - minStart))) 10 ++ "  " ++
         padL (Heron.Duration.format dur) 9 ++ "  " ++
         padR (clip (strAt f 2) 16) 16 ++ "  " ++ indent ++ name ++
         (if strAt f 8 == "error" then "  ERROR" else ""))
-    if !logs.trim.isEmpty then
+    if !logs.trimAscii.isEmpty then
       IO.println ""
       IO.println "logs:"
       for line in logs.splitOn "\n" do
@@ -262,7 +262,7 @@ def metricsCmd (args : List String) : IO Unit := do
   let params := [("since_ns", since), ("service", opt o "service" |>.getD ""),
     ("metric", opt o "metric" |>.getD ""), ("kind", opt o "kind" |>.getD "")]
   let out ← Heron.ClickHouse.query sql params
-  if out.trim.isEmpty then IO.println "(no rows)"
+  if out.trimAscii.isEmpty then IO.println "(no rows)"
   else
     IO.println "ts\tservice\tmetric\tkind\tvalue\tunit"
     IO.print out
@@ -280,7 +280,7 @@ def slow (args : List String) : IO Unit := do
     "ORDER BY duration_ns DESC LIMIT " ++ limitParam o 20 ++ " FORMAT TabSeparated"
   let params := [("since_ns", since), ("service", opt o "service" |>.getD "")]
   let out ← Heron.ClickHouse.query sql params
-  if out.trim.isEmpty then IO.println "(no rows)"
+  if out.trimAscii.isEmpty then IO.println "(no rows)"
   else
     IO.println "ts\tservice\tspan\tkind\tduration_ns\tstatus"
     IO.print out
@@ -344,7 +344,7 @@ def historyCmd (args : List String) : IO Unit := do
     "GROUP BY host, metric, kind, unit, attrs " ++
     "ORDER BY host, metric, kind, attrs LIMIT " ++ limitClamped o 100 ++ " FORMAT TabSeparated"
   let out ← Heron.ClickHouse.query sql [("since_ns", since), ("host", opt o "host" |>.getD "")]
-  if out.trim.isEmpty then
+  if out.trimAscii.isEmpty then
     IO.println "(no rows)"
   else
     IO.println (padR "HOST" 16 ++ "  " ++ padR "METRIC" 28 ++ "  " ++ padR "ATTRS" 12 ++

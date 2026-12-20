@@ -6,7 +6,7 @@ def bearer? (header : Option String) : Option String :=
   | some v =>
     let l := v.toList
     let pfx := "Bearer ".toList
-    if h : l.take pfx.length = pfx then
+    if _h : l.take pfx.length = pfx then
       some (String.ofList (l.drop pfx.length))
     else none
   | none => none

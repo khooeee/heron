@@ -178,7 +178,7 @@ theorem severityName_mem (n : Nat) :
           · by_cases h5 : n ≤ 20
             · simp [severityName, h0, h1, h2, h3, h4, h5]
             · have hlt : 20 < n := by omega
-              simp [severityName, h0, h1, h2, h3, h4, h5, hlt]
+              simp [severityName, h0, h1, h2, h3, h4, h5]
 
 /-- A log record with no timestamp falls back to `observed_time_unix_nano`. -/
 theorem flattenLog_ts_fallback :

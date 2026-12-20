@@ -14,7 +14,7 @@ def hexChar (n : Nat) : Char := "0123456789ABCDEF".toList[n]!
 
 /-- Percent-encode a string for use in a URL query. -/
 def urlEncode (s : String) : String :=
-  String.mk (s.toUTF8.data.toList.flatMap fun b =>
+  String.ofList (s.toUTF8.data.toList.flatMap fun b =>
     let n := b.toNat
     if ('0' ≤ Char.ofNat n && Char.ofNat n ≤ '9')
         || ('A' ≤ Char.ofNat n && Char.ofNat n ≤ 'Z')
@@ -41,7 +41,7 @@ def request (query : String) (body : Option String := none)
     "--data-binary", payload]
   let out ← IO.Process.output { cmd := "curl", args }
   if out.exitCode != 0 then
-    throw (IO.userError s!"ClickHouse request failed: {out.stderr.trim} {out.stdout.trim}")
+    throw (IO.userError s!"ClickHouse request failed: {out.stderr.trimAscii} {out.stdout.trimAscii}")
   return out.stdout
 
 def exec (sql : String) : IO Unit := do
@@ -98,7 +98,7 @@ def migrate (retentionSecs : Nat) : IO Unit := do
     #["-sS", "--fail-with-body", "-X", "POST", s!"{url}/", "--data-binary",
       s!"CREATE DATABASE IF NOT EXISTS {db}"] }
   if out.exitCode != 0 then
-    throw (IO.userError s!"ClickHouse migrate failed: {out.stderr.trim} {out.stdout.trim}")
+    throw (IO.userError s!"ClickHouse migrate failed: {out.stderr.trimAscii} {out.stdout.trimAscii}")
   exec (spansSchema retentionSecs)
   exec (metricsSchema retentionSecs)
   exec (logsSchema retentionSecs)
