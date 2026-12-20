@@ -10,10 +10,17 @@ Heron needs a ClickHouse server. On a Mac:
 
 ```sh
 brew install --cask clickhouse
-mkdir -p ~/clickhouse && cd ~/clickhouse && clickhouse server
+mkdir -p ~/clickhouse && cd ~/clickhouse
+OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES clickhouse server   # env var works around a macOS 26+ fork crash
 ```
 
 Then build and start Heron. It creates the `heron` database and its tables if they are missing.
+
+```sh
+make dev   # starts ClickHouse if needed, builds, and serves
+```
+
+`make dev` leaves an already-running ClickHouse alone, uses `~/clickhouse` for data, and stops the ClickHouse it started on exit. Extra flags go through `ARGS`, e.g. `make dev ARGS="--token secret"`. To run the steps by hand instead:
 
 ```sh
 lake build heron
