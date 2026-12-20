@@ -1,3 +1,17 @@
 /.lake/
 .DS_Store
 heron-data/
+/target/
+# ClickHouse server data dirs when `clickhouse server` runs from the repo root
+/access/
+/data/
+/dynamic_user_defined_executable_functions/
+/flags/
+/format_schemas/
+/metadata/
+/metadata_dropped/
+/preprocessed_configs/
+/status
+/store/
+/user_files/
+/uuid
