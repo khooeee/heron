@@ -11,10 +11,10 @@ def unitNanos : String → Option Nat
 
 /-- Parse `500ms`, `90s`, `15m`, `1h`, or `7d` into nanoseconds. -/
 def parse (text : String) : Option Nat := do
-  let t := text.trim
+  let t := text.trimAscii.toString
   let digits := t.toList.takeWhile fun c => c.isDigit
   if digits.isEmpty then none else
-  let numStr := String.mk digits
+  let numStr := String.ofList digits
   let num ← numStr.toNat?
   let unit := (t.drop digits.length).toString
   let mul ← unitNanos unit
