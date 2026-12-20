@@ -95,5 +95,3 @@ Try asking, “Did slower Birdsong turns coincide with higher CPU or memory usag
 Each OTLP export is flattened to JSON rows and inserted with `async_insert`, so ClickHouse groups small exports from many machines into larger parts. Writes are acknowledged after ClickHouse confirms the insert; if ClickHouse is down, ingest returns HTTP 503 or gRPC `UNAVAILABLE` and the Collector retries.
 
 Each signal has a MergeTree table partitioned by day. `metrics` is sorted by host, metric, and time. `spans` is sorted by service, operation, and time. `logs` is sorted by service and time. `spans` and `logs` have a bloom filter on `trace_id`, so opening one trace skips most of the data. Rows older than the retention window are dropped a day at a time.
-
-Release tags `v*` publish binaries for Apple Silicon, Linux x86-64, and Linux ARM64.
