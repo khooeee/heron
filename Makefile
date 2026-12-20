@@ -1,6 +1,6 @@
 # One-command dev loop: ClickHouse + build + serve.
 #   make dev                     # start ClickHouse (if needed), build, serve
-#   make dev ARGS="--token x"    # extra args go to `heron serve`
+#   make dev ARGS="--token x"    # extra args go to `heron-ingest`
 #
 # ClickHouse data lives in ~/clickhouse, same as the README setup.
 # A running ClickHouse on :8123 is left alone and not stopped on exit.
@@ -9,7 +9,7 @@
 
 CLICKHOUSE_DIR ?= $(HOME)/clickhouse
 CLICKHOUSE_URL ?= http://127.0.0.1:8123
-BIN := ./.lake/build/bin/heron
+BIN := ./.lake/build/bin/heron-ingest
 OPENSSL_LIBDIR := $(shell pkg-config --variable=libdir openssl)
 
 .PHONY: dev build test clickhouse serve
@@ -31,17 +31,17 @@ dev:
 			echo "clickhouse did not come up" >&2; exit 1; \
 		}; \
 	fi; \
-	LIBRARY_PATH="$(OPENSSL_LIBDIR)" lake build heron && $(BIN) serve $(ARGS)
+	LIBRARY_PATH="$(OPENSSL_LIBDIR)" lake build && $(BIN) $(ARGS)
 
 clickhouse:
 	@mkdir -p $(CLICKHOUSE_DIR)
 	cd $(CLICKHOUSE_DIR) && OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES clickhouse server
 
 build:
-	LIBRARY_PATH="$(OPENSSL_LIBDIR)" lake build heron
+	LIBRARY_PATH="$(OPENSSL_LIBDIR)" lake build
 
 serve: build
-	$(BIN) serve $(ARGS)
+	$(BIN) $(ARGS)
 
 test:
 	lake build heron-test && ./.lake/build/bin/heron-test
