@@ -38,8 +38,10 @@ def request (query : String) (body : Option String := none)
   let args := #["-sS", "--fail-with-body", "-X", "POST",
     s!"{url}/?database={db}&async_insert=1&wait_for_async_insert=1" ++
       (if paramStr.isEmpty then "" else "&" ++ paramStr),
-    "--data-binary", payload]
-  let out ← IO.Process.output { cmd := "curl", args }
+    "--data-binary", "@-"]
+  -- The payload goes through stdin: the OS caps command-line arguments well below
+  -- the 8 MiB an export may be (1 MiB in total on macOS, 128 KiB each on Linux).
+  let out ← IO.Process.output { cmd := "curl", args } (some payload)
   if out.exitCode != 0 then
     throw (IO.userError s!"ClickHouse request failed: {out.stderr.trimAscii} {out.stdout.trimAscii}")
   return out.stdout
