@@ -34,7 +34,8 @@ def storeLogs (req : collector.logs.v1.ExportLogsServiceRequest) : IO Unit := do
   IO.println s!"heron: stored {rows.size} log record(s)"
 
 /-- Decode `body` as the OTLP export for `path`, then store it.
-    Errors starting with "invalid" are client errors (400); anything else is a server error (500). -/
+    Errors starting with "invalid" are client errors (400); anything else means
+    the store failed (503), which tells OTLP senders to retry. They drop the batch on a 500. -/
 def dispatch (path : String) (json : Bool) (body : ByteArray) : IO (Except String Unit) := do
   try
     if json then
@@ -101,7 +102,7 @@ def handle (token : Option String) (req : Request Body.Stream) : ContextAsync (R
             Response.badRequest |>.text msg
           else
             IO.eprintln s!"heron: {msg}"
-            Response.internalServerError |>.text msg
+            Response.serviceUnavailable |>.text msg
       | .ok () => success json
     catch _ =>
       Response.badRequest |>.text "request body too large or unreadable"
