@@ -16,6 +16,10 @@ def encodeResponse {α : Type} [Protobuf.ProtoMessage α] (v : α) : ByteArray :
   | .ok b => b
   | .error _ => ByteArray.empty
 
+/-- The status for a failed store. OTLP senders retry on `UNAVAILABLE`; they drop the
+    batch on `INTERNAL`. -/
+def storeFailed (e : IO.Error) : Grpc.Status := Grpc.Status.unavailable (toString e)
+
 /-- Reject unauthenticated calls before touching the request body. -/
 def checkAuth (token : Option String) (ctx : Grpc.ServerCallContext) : Option Grpc.Status :=
   if Heron.Auth.authorize token (ctx.metadata.get? "authorization") then none
@@ -35,7 +39,7 @@ def traceHandler (token : Option String) (ctx : Grpc.ServerCallContext)
       return (encodeResponse ({} : collector.trace.v1.ExportTraceServiceResponse), Grpc.Status.ok)
     catch e =>
       IO.eprintln s!"heron: store failed: {e}"
-      return (ByteArray.empty, Grpc.Status.internal (toString e))
+      return (ByteArray.empty, storeFailed e)
 
 def metricsHandler (token : Option String) (ctx : Grpc.ServerCallContext)
     (reqBytes : ByteArray) : IO (ByteArray × Grpc.Status) := do
@@ -51,7 +55,7 @@ def metricsHandler (token : Option String) (ctx : Grpc.ServerCallContext)
       return (encodeResponse ({} : collector.metrics.v1.ExportMetricsServiceResponse), Grpc.Status.ok)
     catch e =>
       IO.eprintln s!"heron: store failed: {e}"
-      return (ByteArray.empty, Grpc.Status.internal (toString e))
+      return (ByteArray.empty, storeFailed e)
 
 def logsHandler (token : Option String) (ctx : Grpc.ServerCallContext)
     (reqBytes : ByteArray) : IO (ByteArray × Grpc.Status) := do
@@ -67,7 +71,7 @@ def logsHandler (token : Option String) (ctx : Grpc.ServerCallContext)
       return (encodeResponse ({} : collector.logs.v1.ExportLogsServiceResponse), Grpc.Status.ok)
     catch e =>
       IO.eprintln s!"heron: store failed: {e}"
-      return (ByteArray.empty, Grpc.Status.internal (toString e))
+      return (ByteArray.empty, storeFailed e)
 
 /-- Largest OTLP request accepted, matching the Rust server's 8 MiB message cap. -/
 def maxMsgSize : Nat := 8 * 1024 * 1024
